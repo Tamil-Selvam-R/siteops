@@ -1,0 +1,637 @@
+### ============================================================
+### BuildSmart SiteOps ↔ Project Manager Communication Tests
+### ============================================================
+###
+### ARCHITECTURE:
+###   SiteOps Service  → port 8087  (SE creates sitelogs, issues, resource requests)
+###   Project Manager  → port 8086  (PM approves/rejects via SiteOps approval endpoints)
+###
+### COMPLETE WORKFLOW:
+###   Step 1:  SE logs in (IAM) → get engineerToken
+###   Step 2:  SE creates daily site log → approvalId auto-generated → PM notified
+###   Step 3:  PM checks their notification inbox on SiteOps
+###   Step 4:  PM views pending approvals for the project
+###   Step 5a: PM APPROVES → SE gets "✅ APPROVED" notification
+###   Step 5b: PM REJECTS  → SE gets "❌ REJECTED" notification with reason
+###   Step 6:  (If rejected) SE revises the site log → new approvalId → PM re-notified
+###   Step 7:  SE uploads photo for approved/final sitelog
+###   --- Same pattern for ISSUE and RESOURCE REQUEST ---
+###
+### BASE URLS:
+@siteopsUrl = http://localhost:8087
+@pmUrl       = http://localhost:8086
+
+### TOKENS  (replace with real tokens from IAM login)
+@engineerToken = REPLACE_WITH_SE_JWT_TOKEN
+@pmToken       = REPLACE_WITH_PM_JWT_TOKEN
+
+### IDs  (fill in as you go through the tests)
+@projectId  = BSPR001
+@logId      = LOGBS001
+@issueId    = ISSBS001
+@requestId  = REQBS001
+@approvalId = APRSE001
+
+
+###
+### ════════════════════════════════════════════════════════════
+### SECTION 0 – SERVICE HEALTH CHECKS
+### ════════════════════════════════════════════════════════════
+###
+
+### 0.1 – SiteOps service health
+# Expected: 200 OK  { "status": "UP" }
+GET {{siteopsUrl}}/actuator/health
+Accept: application/json
+
+###
+
+### 0.2 – Project Manager service health
+# Expected: 200 OK  { "status": "UP" }
+GET {{pmUrl}}/actuator/health
+Accept: application/json
+
+###
+
+###
+### ════════════════════════════════════════════════════════════
+### SECTION 1 – SITE ENGINEER: CREATE DAILY SITE LOG
+###             (triggers approval + PM notification)
+### ════════════════════════════════════════════════════════════
+###
+
+### 1.1 – SE Creates Daily Site Log
+# Expected: 201 Created
+# Key fields in response:
+#   "logId"      → copy to @logId
+#   "approvalId" → copy to @approvalId  (e.g. "APRSE001")
+#   "reviewStatus" → "PENDING"
+# What happens internally:
+#   ✔ SiteOpsApproval record created with status=PENDING
+#   ✔ Notification stored for userId="PM-{{projectId}}" in SiteOps DB
+POST {{siteopsUrl}}/api/sitelogs
+Authorization: Bearer {{engineerToken}}
+Content-Type: application/json
+
+{
+  "projectId": "{{projectId}}",
+  "logDate": "2026-04-26",
+  "activities": "Completed concrete pouring for columns C5-C8 on Block A second floor. Brickwork on Block B ground floor is 60% complete. Electrical conduit installation started in Block A.",
+  "issuesSummary": "Minor delays due to concrete mixer breakdown in the morning. Resolved by 11:00 AM.",
+  "progressPercent": 42.5
+}
+
+###
+
+### 1.2 – Verify SiteLog was created with PENDING status
+# Expected: 200 OK
+# Confirm: reviewStatus = "PENDING", approvalId is set
+GET {{siteopsUrl}}/api/sitelogs/{{logId}}
+Authorization: Bearer {{engineerToken}}
+Accept: application/json
+
+###
+
+
+###
+### ════════════════════════════════════════════════════════════
+### SECTION 2 – PROJECT MANAGER: CHECK NOTIFICATION INBOX
+###             PM reads notifications from SiteOps
+### ════════════════════════════════════════════════════════════
+###
+### HOW PM IS NOTIFIED:
+###   SiteOps stores a notification with userId = "PM-{projectId}"
+###   PM calls GET /api/notifications/PM-{projectId} on SiteOps service
+###   The notification contains the approvalId PM needs to act on
+###
+### WHY PM CALLS SITEOPS DIRECTLY (not PM's own notification DB):
+###   SiteOps has its own notification table.
+###   PM module has SiteOpsServiceClient Feign client for this purpose.
+###   PM reads: GET http://localhost:8087/api/notifications/PM-{projectId}
+###
+
+### 2.1 – PM reads their notification inbox
+# Expected: 200 OK → array of notifications
+# Look for notification with category="SITE_LOG" and approvalId field set
+# The message will say: "[APPROVAL REQUIRED] Daily Site Log submitted by BSSE001 for project BSPR001. Approval ID: APRSE001. Please review and approve or reject."
+GET {{siteopsUrl}}/api/notifications/PM-{{projectId}}
+Authorization: Bearer {{pmToken}}
+Accept: application/json
+
+###
+
+### 2.2 – PM views ALL approvals for the project
+# Expected: 200 OK → list of all SiteOps approvals (PENDING + past)
+GET {{siteopsUrl}}/api/siteops-approvals/project/{{projectId}}
+Authorization: Bearer {{pmToken}}
+Accept: application/json
+
+###
+
+### 2.3 – PM views ONLY PENDING approvals (dashboard view)
+# Expected: 200 OK → list with status="PENDING"
+# PM uses approvalId from here to approve or reject
+GET {{siteopsUrl}}/api/siteops-approvals/project/{{projectId}}/pending
+Authorization: Bearer {{pmToken}}
+Accept: application/json
+
+###
+
+### 2.4 – PM views a specific approval by ID
+# Expected: 200 OK → full approval details
+GET {{siteopsUrl}}/api/siteops-approvals/{{approvalId}}
+Authorization: Bearer {{pmToken}}
+Accept: application/json
+
+###
+
+
+###
+### ════════════════════════════════════════════════════════════
+### SECTION 3a – PROJECT MANAGER: APPROVE THE SITE LOG
+### ════════════════════════════════════════════════════════════
+###
+### What happens on APPROVE:
+###   ✔ SiteOpsApproval.status → APPROVED
+###   ✔ SiteLog.reviewStatus  → APPROVED
+###   ✔ SiteLog.reviewedBy, reviewedAt, reviewerComments set
+###   ✔ SE gets "✅ APPROVED" notification in their SiteOps inbox
+###
+
+### 3a.1 – PM Approves Daily Site Log
+# Expected: 200 OK → approval with status="APPROVED"
+# Body: actionedBy = PM's userId, comments = optional
+POST {{siteopsUrl}}/api/siteops-approvals/{{approvalId}}/approve
+Content-Type: application/json
+
+{
+  "actionedBy": "BSPM001",
+  "comments": "Good progress. Concrete quality report verified. Approved."
+}
+
+###
+
+### 3a.2 – Verify SiteLog is now APPROVED
+# Expected: 200 OK
+# Confirm: reviewStatus = "APPROVED", reviewedBy and reviewedAt are set
+GET {{siteopsUrl}}/api/sitelogs/{{logId}}
+Authorization: Bearer {{engineerToken}}
+Accept: application/json
+
+###
+
+### 3a.3 – SE checks their notification inbox (should see APPROVED notification)
+# Expected: 200 OK → notification with message "✅ APPROVED: Daily Site Log..."
+GET {{siteopsUrl}}/api/notifications/{{engineerUserId}}
+Authorization: Bearer {{engineerToken}}
+Accept: application/json
+
+###
+
+
+###
+### ════════════════════════════════════════════════════════════
+### SECTION 3b – PROJECT MANAGER: REJECT THE SITE LOG
+###              (Use this INSTEAD of 3a to test rejection flow)
+### ════════════════════════════════════════════════════════════
+###
+### What happens on REJECT:
+###   ✔ SiteOpsApproval.status → REJECTED
+###   ✔ SiteLog.reviewStatus  → REJECTED
+###   ✔ Rejection reason stored
+###   ✔ SE gets "❌ REJECTED" notification with reason + revise hint
+###
+
+### 3b.1 – PM Rejects Daily Site Log (reason is MANDATORY)
+# Expected: 200 OK → approval with status="REJECTED"
+POST {{siteopsUrl}}/api/siteops-approvals/{{approvalId}}/reject?actionedBy=BSPM001&reason=Progress%20percent%20seems%20incorrect.%20Concrete%20pouring%20report%20not%20matching%20last%20inspection.%20Please%20revise%20and%20resubmit.
+Authorization: Bearer {{pmToken}}
+
+###
+
+### 3b.2 – Verify SiteLog is now REJECTED
+# Expected: 200 OK
+# Confirm: reviewStatus = "REJECTED", reviewerComments has rejection reason
+GET {{siteopsUrl}}/api/sitelogs/{{logId}}
+Authorization: Bearer {{engineerToken}}
+Accept: application/json
+
+###
+
+### 3b.3 – SE sees REJECTED notification
+# Expected: 200 OK → notification with "❌ REJECTED ... Please correct the site log and use PATCH /api/sitelogs/{logId}/revise to re-submit."
+GET {{siteopsUrl}}/api/notifications/BSSE001
+Authorization: Bearer {{engineerToken}}
+Accept: application/json
+
+###
+
+
+###
+### ════════════════════════════════════════════════════════════
+### SECTION 4 – SITE ENGINEER: REVISE AND RESUBMIT REJECTED LOG
+### ════════════════════════════════════════════════════════════
+###
+### What happens on REVISE:
+###   ✔ SiteLog fields updated (only fields you send are changed)
+###   ✔ reviewStatus reset to PENDING
+###   ✔ revisionNumber incremented (was 0, now 1)
+###   ✔ revisionNote recorded
+###   ✔ NEW approvalId generated → PM re-notified automatically
+###   ✔ Old approval record stays for audit trail
+###
+
+### 4.1 – SE Revises Rejected Site Log
+# Expected: 200 OK
+# Confirm in response:
+#   "reviewStatus" = "PENDING"
+#   "revisionNumber" = 1
+#   "approvalId" = new value (e.g. APRSE002)  ← copy this new approvalId
+#   "revisionNote" = what you wrote
+PATCH {{siteopsUrl}}/api/sitelogs/{{logId}}/revise?revisionNote=Corrected%20progress%20percent%20to%2038.5%20based%20on%20actual%20site%20measurement.%20Concrete%20report%20attached.
+Authorization: Bearer {{engineerToken}}
+Content-Type: application/json
+
+{
+  "activities": "Completed concrete pouring for columns C5-C8 on Block A. Concrete quality test passed. Brickwork on Block B ground floor is 60% complete.",
+  "issuesSummary": "Concrete mixer issue resolved. No pending issues.",
+  "progressPercent": 38.5
+}
+
+###
+
+### 4.2 – PM checks their inbox again (should see the revised log notification)
+# Expected: new notification "[APPROVAL REQUIRED] Daily Site Log (Revision #1) submitted by BSSE001..."
+GET {{siteopsUrl}}/api/notifications/PM-{{projectId}}
+Authorization: Bearer {{pmToken}}
+Accept: application/json
+
+###
+
+### 4.3 – PM approves the REVISED site log (use new approvalId from step 4.1 response)
+POST {{siteopsUrl}}/api/siteops-approvals/APRSE002/approve
+Content-Type: application/json
+
+{
+  "actionedBy": "BSPM001",
+  "comments": "Revision accepted. Progress percent corrected. Approved."
+}
+
+###
+
+### 4.4 – Verify final state: reviewStatus=APPROVED, revisionNumber=1
+GET {{siteopsUrl}}/api/sitelogs/{{logId}}
+Authorization: Bearer {{engineerToken}}
+Accept: application/json
+
+###
+
+### 4.5 – View full approval history for this site log (initial + revision)
+# Expected: 2 records — APRSE001 (REJECTED) and APRSE002 (APPROVED)
+GET {{siteopsUrl}}/api/siteops-approvals/by-reference?referenceType=SITE_LOG&referenceId={{logId}}
+Authorization: Bearer {{pmToken}}
+Accept: application/json
+
+###
+
+
+###
+### ════════════════════════════════════════════════════════════
+### SECTION 5 – SE: UPLOAD PHOTO FOR APPROVED LOG
+### ════════════════════════════════════════════════════════════
+###
+### Photo is uploaded AFTER sitelog is created (not before).
+### Only the SE who created the log can upload its photo.
+### Only 1 photo per log is allowed.
+###
+
+### 5.1 – SE Uploads Photo Proof for the Site Log
+# Expected: 200 OK → { logId, projectId, photoUrl, uploadedAt }
+# Use multipart/form-data with key "photo" and a JPEG file
+POST {{siteopsUrl}}/api/sitelogs/{{logId}}/photo
+Authorization: Bearer {{engineerToken}}
+Content-Type: multipart/form-data; boundary=boundary
+
+--boundary
+Content-Disposition: form-data; name="photo"; filename="site-progress-2026-04-26.jpg"
+Content-Type: image/jpeg
+
+< ./site-progress-2026-04-26.jpg
+--boundary--
+
+###
+
+
+###
+### ════════════════════════════════════════════════════════════
+### SECTION 6 – ISSUE APPROVAL FLOW (SE → PM → SE)
+### ════════════════════════════════════════════════════════════
+###
+
+### 6.1 – SE Reports an Issue (links to approved logId)
+# Expected: 201 Created
+# Copy "issueId" → @issueId
+# Copy "approvalId" → this is the ISSUE approval (different from sitelog approval)
+POST {{siteopsUrl}}/api/issues
+Authorization: Bearer {{engineerToken}}
+Content-Type: application/json
+
+{
+  "projectId": "{{projectId}}",
+  "logId": "{{logId}}",
+  "description": "Cracks observed on the north face of column C6 during post-pour inspection. The crack is approximately 3mm wide and 15cm long. Structural engineer review required before further loading.",
+  "severity": "HIGH"
+}
+
+###
+
+### 6.2 – PM sees Issue approval notification in their inbox
+GET {{siteopsUrl}}/api/notifications/PM-{{projectId}}
+Authorization: Bearer {{pmToken}}
+Accept: application/json
+
+###
+
+### 6.3 – PM views pending approvals (includes the new ISSUE approval)
+GET {{siteopsUrl}}/api/siteops-approvals/project/{{projectId}}/pending
+Authorization: Bearer {{pmToken}}
+Accept: application/json
+
+###
+
+### 6.4 – PM Approves Issue (acknowledges + assigns)
+# For ISSUE: resourceId = the engineer/team assigned to resolve it
+POST {{siteopsUrl}}/api/siteops-approvals/APRSE003/approve
+Content-Type: application/json
+
+{
+  "actionedBy": "BSPM001",
+  "resourceId": "BSSE002",
+  "comments": "Assigned structural engineer BSSE002 to inspect column C6. Work to begin 2026-04-27."
+}
+
+###
+
+### 6.5 – SE sees approval notification for the issue
+GET {{siteopsUrl}}/api/notifications/BSSE001
+Authorization: Bearer {{engineerToken}}
+Accept: application/json
+
+###
+
+
+###
+### ════════════════════════════════════════════════════════════
+### SECTION 7 – RESOURCE REQUEST APPROVAL FLOW (SE → PM → SE)
+### ════════════════════════════════════════════════════════════
+###
+
+### 7.1 – SE Creates Resource Request (with logId link)
+# Expected: 201 Created
+# Copy "requestId" → @requestId
+# Copy "approvalId" → resource request approval ID
+POST {{siteopsUrl}}/api/resource-requests
+Authorization: Bearer {{engineerToken}}
+Content-Type: application/json
+
+{
+  "projectId": "{{projectId}}",
+  "logId": "{{logId}}",
+  "resourceType": "EQUIPMENT",
+  "requirementDescription": "Tower crane required for lifting prefabricated slab panels on Block B levels 4-6. Current manual lifting is causing 2-day delays per floor and poses safety risks.",
+  "requiredFrom": "2026-04-28",
+  "requiredUntil": "2026-05-15"
+}
+
+###
+
+### 7.2 – PM sees Resource Request approval notification
+GET {{siteopsUrl}}/api/notifications/PM-{{projectId}}
+Authorization: Bearer {{pmToken}}
+Accept: application/json
+
+###
+
+### 7.3 – PM Approves Resource Request (resourceId is MANDATORY for RESOURCE_REQUEST)
+# Expected: 200 OK → approval status=APPROVED, ResourceRequest status=APPROVED
+POST {{siteopsUrl}}/api/siteops-approvals/APRSE004/approve
+Content-Type: application/json
+
+{
+  "actionedBy": "BSPM001",
+  "resourceId": "CRANE-TC-001",
+  "comments": "Tower crane CRANE-TC-001 allocated. Available from 2026-04-28. Operator briefing scheduled."
+}
+
+###
+
+### 7.4 – Verify Resource Request is APPROVED with resourceId assigned
+GET {{siteopsUrl}}/api/resource-requests/{{requestId}}
+Authorization: Bearer {{engineerToken}}
+Accept: application/json
+
+###
+
+### 7.5 – PM Rejects Resource Request (alternative to 7.3)
+# Expected: 200 OK → approval status=REJECTED, ResourceRequest status=REJECTED
+POST {{siteopsUrl}}/api/siteops-approvals/APRSE004/reject?actionedBy=BSPM001&reason=No%20tower%20crane%20available%20until%202026-05-05.%20Manual%20lifting%20with%20reinforced%20team%20of%2010%20workers%20approved%20as%20alternative.
+Authorization: Bearer {{pmToken}}
+
+###
+
+
+###
+### ════════════════════════════════════════════════════════════
+### SECTION 8 – PM MODULE: VERIFY SITEOPS FEIGN CLIENT WORKS
+###             These are PM-side endpoints that call SiteOps via Feign
+### ════════════════════════════════════════════════════════════
+###
+### The PM module (port 8086) has SiteOpsServiceClient which calls SiteOps (8087).
+### If you add a PM controller wrapping this client, test those endpoints here.
+### Currently, PM calls SiteOps endpoints DIRECTLY (documented above).
+###
+
+### 8.1 – PM reads their SiteOps notification inbox via PM module (proxied to SiteOps via Feign)
+# Expected: 200 OK → same notifications as Section 2.1 but routed through PM
+# Endpoint: PM → SiteOpsServiceClient → GET http://localhost:8087/api/notifications/PM-{projectId}
+GET {{pmUrl}}/siteops/notifications/PM-{{projectId}}
+Authorization: Bearer {{pmToken}}
+Accept: application/json
+
+###
+
+### 8.2 – PM views pending SiteOps approvals via PM module
+# Expected: 200 OK → list of PENDING approvals for the project
+GET {{pmUrl}}/siteops/approvals/project/{{projectId}}/pending
+Authorization: Bearer {{pmToken}}
+Accept: application/json
+
+###
+
+### 8.3 – PM views a specific approval by ID via PM module
+GET {{pmUrl}}/siteops/approvals/{{approvalId}}
+Authorization: Bearer {{pmToken}}
+Accept: application/json
+
+###
+
+### 8.4 – PM APPROVES via PM module (proxied to SiteOps approve endpoint)
+# Expected: 200 OK → approval with status="APPROVED"
+# For ResourceRequest: add &resourceId=CRANE-TC-001
+POST {{pmUrl}}/siteops/approvals/{{approvalId}}/approve?actionedBy=BSPM001&comments=Approved+via+PM+module
+Authorization: Bearer {{pmToken}}
+
+###
+
+### 8.5 – PM REJECTS via PM module (proxied to SiteOps reject endpoint)
+# Expected: 200 OK → approval with status="REJECTED"
+POST {{pmUrl}}/siteops/approvals/{{approvalId}}/reject?actionedBy=BSPM001&reason=Rejected+via+PM+module+for+testing
+Authorization: Bearer {{pmToken}}
+
+###
+
+### 8.6 – PM marks a notification as read via PM module
+PATCH {{pmUrl}}/siteops/notifications/NOTFBS001/read?userId=PM-{{projectId}}
+Authorization: Bearer {{pmToken}}
+
+###
+
+
+###
+### ════════════════════════════════════════════════════════════
+### SECTION 9 – EDGE CASE / ERROR VALIDATION TESTS
+### ════════════════════════════════════════════════════════════
+###
+
+### 9.1 – Try to create sitelog with non-existent projectId
+# Expected: 404 Not Found
+POST {{siteopsUrl}}/api/sitelogs
+Authorization: Bearer {{engineerToken}}
+Content-Type: application/json
+
+{
+  "projectId": "INVALID999",
+  "logDate": "2026-04-26",
+  "activities": "Test with wrong project",
+  "issuesSummary": "None",
+  "progressPercent": 10.0
+}
+
+###
+
+### 9.2 – Try to create issue with wrong logId
+# Expected: 404 Not Found  (logId must exist in DB)
+POST {{siteopsUrl}}/api/issues
+Authorization: Bearer {{engineerToken}}
+Content-Type: application/json
+
+{
+  "projectId": "{{projectId}}",
+  "logId": "LOGBS00",
+  "description": "Test with wrong log id",
+  "severity": "LOW"
+}
+
+###
+
+### 9.3 – Try to approve an already-approved approval (double approve)
+# Expected: 400/409 Bad Request – "Approval has already been actioned"
+POST {{siteopsUrl}}/api/siteops-approvals/{{approvalId}}/approve
+Content-Type: application/json
+
+{
+  "actionedBy": "BSPM001",
+  "comments": "Trying to approve again"
+}
+
+###
+
+### 9.4 – Try to reject with empty reason
+# Expected: 400 Bad Request – "Rejection reason is mandatory"
+POST {{siteopsUrl}}/api/siteops-approvals/{{approvalId}}/reject?actionedBy=BSPM001&reason=
+Authorization: Bearer {{pmToken}}
+
+###
+
+### 9.5 – Try to revise an APPROVED log (not REJECTED)
+# Expected: 400 Bad Request – "Only REJECTED site logs can be revised"
+PATCH {{siteopsUrl}}/api/sitelogs/{{logId}}/revise?revisionNote=Trying%20to%20revise%20approved%20log
+Authorization: Bearer {{engineerToken}}
+Content-Type: application/json
+
+{
+  "activities": "Updated activities"
+}
+
+###
+
+### 9.6 – Try paginated sitelogs with non-existent projectId
+# Expected: 404 Not Found  (NOT 200 with empty list)
+GET {{siteopsUrl}}/api/sitelogs/paginated/list?projectId=INVALID999&pageNumber=0&pageSize=5
+Authorization: Bearer {{engineerToken}}
+Accept: application/json
+
+###
+
+### 9.7 – Date range: from > to (invalid range)
+# Expected: 400 Bad Request – "'to' date must be on or after 'from' date"
+GET {{siteopsUrl}}/api/sitelogs/paginated/date-range?projectId={{projectId}}&from=2026-04-30&to=2026-04-01&pageNumber=0&pageSize=5
+Authorization: Bearer {{engineerToken}}
+Accept: application/json
+
+###
+
+### 9.8 – Try resource request approve without resourceId
+# Expected: 400 Bad Request – "resourceId is required when approving a RESOURCE_REQUEST"
+POST {{siteopsUrl}}/api/siteops-approvals/{{approvalId}}/approve
+Content-Type: application/json
+
+{
+  "actionedBy": "BSPM001",
+  "comments": "Missing resourceId"
+}
+
+###
+
+
+###
+### ════════════════════════════════════════════════════════════
+### SECTION 10 – FULL AUDIT TRAIL VERIFICATION
+### ════════════════════════════════════════════════════════════
+###
+
+### 10.1 – Full approval history for a site log (shows all revisions)
+GET {{siteopsUrl}}/api/siteops-approvals/by-reference?referenceType=SITE_LOG&referenceId={{logId}}
+Authorization: Bearer {{pmToken}}
+Accept: application/json
+
+###
+
+### 10.2 – Full approval history for an issue
+GET {{siteopsUrl}}/api/siteops-approvals/by-reference?referenceType=ISSUE&referenceId={{issueId}}
+Authorization: Bearer {{pmToken}}
+Accept: application/json
+
+###
+
+### 10.3 – Full approval history for a resource request
+GET {{siteopsUrl}}/api/siteops-approvals/by-reference?referenceType=RESOURCE_REQUEST&referenceId={{requestId}}
+Authorization: Bearer {{pmToken}}
+Accept: application/json
+
+###
+
+### 10.4 – All notifications for SE (see all approved/rejected messages)
+GET {{siteopsUrl}}/api/notifications/BSSE001
+Authorization: Bearer {{engineerToken}}
+Accept: application/json
+
+###
+
+### 10.5 – All notifications for PM (see all items awaiting action)
+GET {{siteopsUrl}}/api/notifications/PM-{{projectId}}
+Authorization: Bearer {{pmToken}}
+Accept: application/json
+
+###
+

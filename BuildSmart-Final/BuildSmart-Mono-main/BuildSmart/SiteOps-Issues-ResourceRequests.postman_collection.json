@@ -1,0 +1,1600 @@
+{
+  "info": {
+    "name": "BuildSmart SiteOps – Issues & Resource Requests",
+    "description": "Complete test suite for Issue and Resource Request endpoints (port 8087). Includes happy-path and edge-case (wrong ID / wrong filter) tests.\n\nSetup:\n1. Run '00 – Login (Engineer)' and '00 – Login (PM)' first.\n2. The login tests auto-save tokens + IDs into collection variables.\n3. Run requests top-to-bottom.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl",    "value": "http://localhost:8087",  "type": "string" },
+    { "key": "projectId",  "value": "CHEBS26001",             "type": "string" },
+    { "key": "logId",      "value": "LOGBS001",               "type": "string" },
+    { "key": "issueId",    "value": "",                       "type": "string" },
+    { "key": "requestId",  "value": "",                       "type": "string" },
+    { "key": "engineerToken", "value": "",                    "type": "string" },
+    { "key": "pmToken",       "value": "",                    "type": "string" },
+    { "key": "engineerUserId","value": "",                    "type": "string" },
+    { "key": "pmUserId",      "value": "",                    "type": "string" }
+  ],
+  "item": [
+
+    {
+      "name": "00 – Auth",
+      "item": [
+        {
+          "name": "Login – Site Engineer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var json = pm.response.json();",
+                  "pm.collectionVariables.set('engineerToken', json.token || json.accessToken || '');",
+                  "pm.collectionVariables.set('engineerUserId', json.userId || json.employeeId || '');",
+                  "pm.test('Login OK', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "http://localhost:8082/api/auth/login", "protocol": "http", "host": ["localhost"], "port": "8082", "path": ["api","auth","login"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"engineer@buildsmart.com\",\n  \"password\": \"Engineer@123\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Login – Project Manager",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var json = pm.response.json();",
+                  "pm.collectionVariables.set('pmToken', json.token || json.accessToken || '');",
+                  "pm.collectionVariables.set('pmUserId', json.userId || json.employeeId || '');",
+                  "pm.test('Login OK', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "http://localhost:8082/api/auth/login", "protocol": "http", "host": ["localhost"], "port": "8082", "path": ["api","auth","login"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"pm@buildsmart.com\",\n  \"password\": \"Pm@12345\"\n}"
+            }
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "SECTION 1 – ISSUES",
+      "item": [
+
+        {
+          "name": "01 – Create Issue (LOW) ✅ 201 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "var json = pm.response.json();",
+                  "pm.collectionVariables.set('issueId', json.issueId || '');",
+                  "pm.test('Has issueId', () => pm.expect(json.issueId).to.not.be.empty);",
+                  "pm.test('Status is OPEN', () => pm.expect(json.status).to.eql('OPEN'));",
+                  "pm.test('Severity is LOW', () => pm.expect(json.severity).to.eql('LOW'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{engineerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/issues", "host": ["{{baseUrl}}"], "path": ["api","issues"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectId\": \"{{projectId}}\",\n  \"logId\": \"{{logId}}\",\n  \"description\": \"Minor water seepage observed on the north wall of Block A near column five. The seepage is small but needs to be monitored and sealed to prevent further damage to the structure over time.\",\n  \"severity\": \"LOW\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "02 – Create Issue (HIGH) ✅ 201 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "var json = pm.response.json();",
+                  "pm.test('Status is OPEN', () => pm.expect(json.status).to.eql('OPEN'));",
+                  "pm.test('Severity is HIGH', () => pm.expect(json.severity).to.eql('HIGH'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{engineerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/issues", "host": ["{{baseUrl}}"], "path": ["api","issues"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectId\": \"{{projectId}}\",\n  \"logId\": \"{{logId}}\",\n  \"description\": \"Reinforcement bars on Block B column grid line seven are visibly corroded. Corrosion may compromise structural integrity and must be assessed by structural engineer before concreting proceeds.\",\n  \"severity\": \"HIGH\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "03 – Create Issue (CRITICAL) ✅ 201 + ESCALATED Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "var json = pm.response.json();",
+                  "pm.test('Status is ESCALATED', () => pm.expect(json.status).to.eql('ESCALATED'));",
+                  "pm.test('Severity is CRITICAL', () => pm.expect(json.severity).to.eql('CRITICAL'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{engineerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/issues", "host": ["{{baseUrl}}"], "path": ["api","issues"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectId\": \"{{projectId}}\",\n  \"description\": \"Deep crack detected in load-bearing wall on floor three of Block A. Immediate stop-work required on that floor. Emergency structural inspection needed before any further work can resume on that section.\",\n  \"severity\": \"CRITICAL\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "04 – Create Issue – WRONG projectId ❌ 404 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404 (project not found)', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{engineerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/issues", "host": ["{{baseUrl}}"], "path": ["api","issues"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectId\": \"WRONG999\",\n  \"description\": \"Minor water seepage observed on the north wall of Block A near column five. The seepage is small but needs to be monitored and sealed to prevent further damage to the structure over time.\",\n  \"severity\": \"LOW\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "05 – Create Issue – WRONG logId ❌ 404 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404 (log not found)', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{engineerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/issues", "host": ["{{baseUrl}}"], "path": ["api","issues"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectId\": \"{{projectId}}\",\n  \"logId\": \"LOGBS00\",\n  \"description\": \"Minor water seepage observed on the north wall of Block A near column five. The seepage is small but needs to be monitored and sealed to prevent further damage to the structure over time.\",\n  \"severity\": \"LOW\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "06 – Create Issue – Description too short ❌ 400 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 400 (validation error)', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{engineerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/issues", "host": ["{{baseUrl}}"], "path": ["api","issues"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectId\": \"{{projectId}}\",\n  \"description\": \"Short description.\",\n  \"severity\": \"LOW\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "07 – Get Issue by ID ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "var json = pm.response.json();",
+                  "pm.test('issueId matches', () => pm.expect(json.issueId).to.eql(pm.collectionVariables.get('issueId')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/issues/{{issueId}}", "host": ["{{baseUrl}}"], "path": ["api","issues","{{issueId}}"] }
+          }
+        },
+
+        {
+          "name": "08 – Get Issue by ID – WRONG ID ❌ 404 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/issues/ISSBS999", "host": ["{{baseUrl}}"], "path": ["api","issues","ISSBS999"] }
+          }
+        },
+
+        {
+          "name": "09 – Get All Issues for Project ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Returns array', () => pm.expect(pm.response.json()).to.be.an('array'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/issues?projectId={{projectId}}",
+              "host": ["{{baseUrl}}"], "path": ["api","issues"],
+              "query": [{ "key": "projectId", "value": "{{projectId}}" }]
+            }
+          }
+        },
+
+        {
+          "name": "10 – Get All Issues – WRONG projectId ❌ 404 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404 (project not found)', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/issues?projectId=WRONG999",
+              "host": ["{{baseUrl}}"], "path": ["api","issues"],
+              "query": [{ "key": "projectId", "value": "WRONG999" }]
+            }
+          }
+        },
+
+        {
+          "name": "11 – Get Issues by Status=OPEN ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('All have status OPEN', () => {",
+                  "  pm.response.json().forEach(i => pm.expect(i.status).to.eql('OPEN'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/issues?projectId={{projectId}}&status=OPEN",
+              "host": ["{{baseUrl}}"], "path": ["api","issues"],
+              "query": [
+                { "key": "projectId", "value": "{{projectId}}" },
+                { "key": "status", "value": "OPEN" }
+              ]
+            }
+          }
+        },
+
+        {
+          "name": "12 – Get Issues by Status=RESOLVED (no data) ❌ 404 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404 (no RESOLVED issues)', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/issues?projectId={{projectId}}&status=RESOLVED",
+              "host": ["{{baseUrl}}"], "path": ["api","issues"],
+              "query": [
+                { "key": "projectId", "value": "{{projectId}}" },
+                { "key": "status", "value": "RESOLVED" }
+              ]
+            }
+          }
+        },
+
+        {
+          "name": "13 – Get Issues by Severity=LOW ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('All have severity LOW', () => {",
+                  "  pm.response.json().forEach(i => pm.expect(i.severity).to.eql('LOW'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/issues?projectId={{projectId}}&severity=LOW",
+              "host": ["{{baseUrl}}"], "path": ["api","issues"],
+              "query": [
+                { "key": "projectId", "value": "{{projectId}}" },
+                { "key": "severity", "value": "LOW" }
+              ]
+            }
+          }
+        },
+
+        {
+          "name": "14 – Get Issues by Severity=MEDIUM (no data) ❌ 404 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404 (no MEDIUM issues)', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/issues?projectId={{projectId}}&severity=MEDIUM",
+              "host": ["{{baseUrl}}"], "path": ["api","issues"],
+              "query": [
+                { "key": "projectId", "value": "{{projectId}}" },
+                { "key": "severity", "value": "MEDIUM" }
+              ]
+            }
+          }
+        },
+
+        {
+          "name": "15 – Get Issues by Reporter (valid) ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/issues?projectId={{projectId}}&reportedBy={{engineerUserId}}",
+              "host": ["{{baseUrl}}"], "path": ["api","issues"],
+              "query": [
+                { "key": "projectId", "value": "{{projectId}}" },
+                { "key": "reportedBy", "value": "{{engineerUserId}}" }
+              ]
+            }
+          }
+        },
+
+        {
+          "name": "16 – Get Issues by Reporter (wrong userId) ❌ 404 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404 (wrong reporter)', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/issues?projectId={{projectId}}&reportedBy=USR999",
+              "host": ["{{baseUrl}}"], "path": ["api","issues"],
+              "query": [
+                { "key": "projectId", "value": "{{projectId}}" },
+                { "key": "reportedBy", "value": "USR999" }
+              ]
+            }
+          }
+        },
+
+        {
+          "name": "17 – Get Issues by Log ID (valid) ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Returns array', () => pm.expect(pm.response.json()).to.be.an('array'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/issues/by-log/{{logId}}", "host": ["{{baseUrl}}"], "path": ["api","issues","by-log","{{logId}}"] }
+          }
+        },
+
+        {
+          "name": "18 – Get Issues by Log ID – WRONG logId ❌ 404 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404 (log not found)', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/issues/by-log/LOGBS00", "host": ["{{baseUrl}}"], "path": ["api","issues","by-log","LOGBS00"] }
+          }
+        },
+
+        {
+          "name": "19 – Paginated Issues for Project ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "var json = pm.response.json();",
+                  "pm.test('Has content array', () => pm.expect(json.content).to.be.an('array'));",
+                  "pm.test('Has totalElements', () => pm.expect(json.totalElements).to.be.above(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/issues/paginated/list?projectId={{projectId}}&pageNumber=0&pageSize=5&sortBy=reportedAt&sortDirection=DESC",
+              "host": ["{{baseUrl}}"], "path": ["api","issues","paginated","list"],
+              "query": [
+                { "key": "projectId", "value": "{{projectId}}" },
+                { "key": "pageNumber", "value": "0" },
+                { "key": "pageSize", "value": "5" },
+                { "key": "sortBy", "value": "reportedAt" },
+                { "key": "sortDirection", "value": "DESC" }
+              ]
+            }
+          }
+        },
+
+        {
+          "name": "20 – Paginated Issues – WRONG projectId ❌ 404 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/issues/paginated/list?projectId=WRONG999&pageNumber=0&pageSize=5",
+              "host": ["{{baseUrl}}"], "path": ["api","issues","paginated","list"],
+              "query": [
+                { "key": "projectId", "value": "WRONG999" },
+                { "key": "pageNumber", "value": "0" },
+                { "key": "pageSize", "value": "5" }
+              ]
+            }
+          }
+        },
+
+        {
+          "name": "21 – Paginated by Status=OPEN ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('All content items are OPEN', () => {",
+                  "  pm.response.json().content.forEach(i => pm.expect(i.status).to.eql('OPEN'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/issues/paginated/by-status?projectId={{projectId}}&status=OPEN&pageNumber=0&pageSize=5",
+              "host": ["{{baseUrl}}"], "path": ["api","issues","paginated","by-status"],
+              "query": [
+                { "key": "projectId", "value": "{{projectId}}" },
+                { "key": "status", "value": "OPEN" },
+                { "key": "pageNumber", "value": "0" },
+                { "key": "pageSize", "value": "5" }
+              ]
+            }
+          }
+        },
+
+        {
+          "name": "22 – Paginated by Status=CLOSED (no data) ❌ 404 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404 (no CLOSED issues)', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/issues/paginated/by-status?projectId={{projectId}}&status=CLOSED&pageNumber=0&pageSize=5",
+              "host": ["{{baseUrl}}"], "path": ["api","issues","paginated","by-status"],
+              "query": [
+                { "key": "projectId", "value": "{{projectId}}" },
+                { "key": "status", "value": "CLOSED" },
+                { "key": "pageNumber", "value": "0" },
+                { "key": "pageSize", "value": "5" }
+              ]
+            }
+          }
+        },
+
+        {
+          "name": "23 – Paginated by Severity=HIGH ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('All content items are HIGH', () => {",
+                  "  pm.response.json().content.forEach(i => pm.expect(i.severity).to.eql('HIGH'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/issues/paginated/by-severity?projectId={{projectId}}&severity=HIGH&pageNumber=0&pageSize=5",
+              "host": ["{{baseUrl}}"], "path": ["api","issues","paginated","by-severity"],
+              "query": [
+                { "key": "projectId", "value": "{{projectId}}" },
+                { "key": "severity", "value": "HIGH" },
+                { "key": "pageNumber", "value": "0" },
+                { "key": "pageSize", "value": "5" }
+              ]
+            }
+          }
+        },
+
+        {
+          "name": "24 – Paginated by Severity=MEDIUM (no data) ❌ 404 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404 (no MEDIUM issues)', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/issues/paginated/by-severity?projectId={{projectId}}&severity=MEDIUM&pageNumber=0&pageSize=5",
+              "host": ["{{baseUrl}}"], "path": ["api","issues","paginated","by-severity"],
+              "query": [
+                { "key": "projectId", "value": "{{projectId}}" },
+                { "key": "severity", "value": "MEDIUM" },
+                { "key": "pageNumber", "value": "0" },
+                { "key": "pageSize", "value": "5" }
+              ]
+            }
+          }
+        },
+
+        {
+          "name": "25 – PM: Assign Issue (PATCH) ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "var json = pm.response.json();",
+                  "pm.test('Status moved to IN_PROGRESS', () => pm.expect(json.status).to.eql('IN_PROGRESS'));",
+                  "pm.test('assignedTo is set', () => pm.expect(json.assignedTo).to.not.be.null);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{pmToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/issues/{{issueId}}", "host": ["{{baseUrl}}"], "path": ["api","issues","{{issueId}}"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"assignedTo\": \"{{engineerUserId}}\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "26 – PM: Resolve Issue (PATCH) ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Status is RESOLVED', () => pm.expect(pm.response.json().status).to.eql('RESOLVED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{pmToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/issues/{{issueId}}", "host": ["{{baseUrl}}"], "path": ["api","issues","{{issueId}}"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"RESOLVED\",\n  \"resolutionNotes\": \"Seepage sealed with hydraulic cement and waterproofing coat applied on the affected north wall section.\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "27 – PM: Close Issue (PATCH) ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Status is CLOSED', () => pm.expect(pm.response.json().status).to.eql('CLOSED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{pmToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/issues/{{issueId}}", "host": ["{{baseUrl}}"], "path": ["api","issues","{{issueId}}"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"CLOSED\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "28 – Engineer tries to PATCH Issue ❌ 403 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 403 (forbidden for engineer)', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{engineerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/issues/{{issueId}}", "host": ["{{baseUrl}}"], "path": ["api","issues","{{issueId}}"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"CLOSED\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "29 – Paginated by Status=RESOLVED (after resolution) ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{pmToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/issues/paginated/by-status?projectId={{projectId}}&status=RESOLVED&pageNumber=0&pageSize=5",
+              "host": ["{{baseUrl}}"], "path": ["api","issues","paginated","by-status"],
+              "query": [
+                { "key": "projectId", "value": "{{projectId}}" },
+                { "key": "status", "value": "RESOLVED" },
+                { "key": "pageNumber", "value": "0" },
+                { "key": "pageSize", "value": "5" }
+              ]
+            }
+          }
+        }
+
+      ]
+    },
+
+    {
+      "name": "SECTION 2 – RESOURCE REQUESTS",
+      "item": [
+
+        {
+          "name": "30 – Create Request (EQUIPMENT) ✅ 201 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "var json = pm.response.json();",
+                  "pm.collectionVariables.set('requestId', json.requestId || '');",
+                  "pm.test('Has requestId', () => pm.expect(json.requestId).to.not.be.empty);",
+                  "pm.test('Status is PENDING', () => pm.expect(json.status).to.eql('PENDING'));",
+                  "pm.test('Type is EQUIPMENT', () => pm.expect(json.resourceType).to.eql('EQUIPMENT'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{engineerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/resource-requests", "host": ["{{baseUrl}}"], "path": ["api","resource-requests"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectId\": \"{{projectId}}\",\n  \"logId\": \"{{logId}}\",\n  \"resourceType\": \"EQUIPMENT\",\n  \"requirementDescription\": \"Need a tower crane for lifting prefabricated slab panels on Block B levels four through six. Current manual lifting is too slow and poses safety risks for the workers on site.\",\n  \"requiredFrom\": \"2026-04-28\",\n  \"requiredUntil\": \"2026-05-15\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "31 – Create Request (LABOUR, no logId) ✅ 201 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "var json = pm.response.json();",
+                  "pm.test('Status is PENDING', () => pm.expect(json.status).to.eql('PENDING'));",
+                  "pm.test('logId is null', () => pm.expect(json.logId).to.be.null);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{engineerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/resource-requests", "host": ["{{baseUrl}}"], "path": ["api","resource-requests"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectId\": \"{{projectId}}\",\n  \"resourceType\": \"LABOUR\",\n  \"requirementDescription\": \"Require eight additional skilled masons for brickwork on Block C ground floor. Current team of four cannot meet the project deadline for this section given the remaining scope of work.\",\n  \"requiredFrom\": \"2026-04-28\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "32 – Create Request – WRONG projectId ❌ 404 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404 (project not found)', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{engineerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/resource-requests", "host": ["{{baseUrl}}"], "path": ["api","resource-requests"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectId\": \"WRONG999\",\n  \"resourceType\": \"LABOUR\",\n  \"requirementDescription\": \"Require eight additional skilled masons for brickwork on Block C ground floor. Current team of four cannot meet the project deadline for this section given the remaining scope of work.\",\n  \"requiredFrom\": \"2026-04-28\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "33 – Create Request – WRONG logId ❌ 404 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404 (log not found)', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{engineerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/resource-requests", "host": ["{{baseUrl}}"], "path": ["api","resource-requests"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectId\": \"{{projectId}}\",\n  \"logId\": \"LOGBS00\",\n  \"resourceType\": \"LABOUR\",\n  \"requirementDescription\": \"Require eight additional skilled masons for brickwork on Block C ground floor. Current team of four cannot meet the project deadline for this section given the remaining scope of work.\",\n  \"requiredFrom\": \"2026-04-28\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "34 – Create Request – requiredUntil before requiredFrom ❌ 400 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 400 (date range invalid)', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{engineerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/resource-requests", "host": ["{{baseUrl}}"], "path": ["api","resource-requests"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectId\": \"{{projectId}}\",\n  \"resourceType\": \"EQUIPMENT\",\n  \"requirementDescription\": \"Need a tower crane for lifting prefabricated slab panels on Block B levels four through six. Current manual lifting is too slow and poses safety risks for the workers on site.\",\n  \"requiredFrom\": \"2026-05-10\",\n  \"requiredUntil\": \"2026-04-28\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "35 – Get Request by ID ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('requestId matches', () => pm.expect(pm.response.json().requestId).to.eql(pm.collectionVariables.get('requestId')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/resource-requests/{{requestId}}", "host": ["{{baseUrl}}"], "path": ["api","resource-requests","{{requestId}}"] }
+          }
+        },
+
+        {
+          "name": "36 – Get Request by ID – WRONG ID ❌ 404 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/resource-requests/REQBS999", "host": ["{{baseUrl}}"], "path": ["api","resource-requests","REQBS999"] }
+          }
+        },
+
+        {
+          "name": "37 – Get All Requests for Project ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Returns array', () => pm.expect(pm.response.json()).to.be.an('array'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/resource-requests/project/{{projectId}}", "host": ["{{baseUrl}}"], "path": ["api","resource-requests","project","{{projectId}}"] }
+          }
+        },
+
+        {
+          "name": "38 – Get All Requests – WRONG projectId ❌ 404 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404 (project not found)', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/resource-requests/project/WRONG999", "host": ["{{baseUrl}}"], "path": ["api","resource-requests","project","WRONG999"] }
+          }
+        },
+
+        {
+          "name": "39 – Get PENDING Requests for Project ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('All are PENDING', () => {",
+                  "  pm.response.json().forEach(r => pm.expect(r.status).to.eql('PENDING'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{pmToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/resource-requests/project/{{projectId}}/pending", "host": ["{{baseUrl}}"], "path": ["api","resource-requests","project","{{projectId}}","pending"] }
+          }
+        },
+
+        {
+          "name": "40 – Paginated Requests for Project ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Has content', () => pm.expect(pm.response.json().content).to.be.an('array'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{pmToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/resource-requests/paginated/project/{{projectId}}?pageNumber=0&pageSize=5&sortBy=requestedAt&sortDirection=DESC",
+              "host": ["{{baseUrl}}"], "path": ["api","resource-requests","paginated","project","{{projectId}}"],
+              "query": [
+                { "key": "pageNumber", "value": "0" },
+                { "key": "pageSize", "value": "5" },
+                { "key": "sortBy", "value": "requestedAt" },
+                { "key": "sortDirection", "value": "DESC" }
+              ]
+            }
+          }
+        },
+
+        {
+          "name": "41 – Paginated Requests – WRONG projectId ❌ 404 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{pmToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/resource-requests/paginated/project/WRONG999?pageNumber=0&pageSize=5",
+              "host": ["{{baseUrl}}"], "path": ["api","resource-requests","paginated","project","WRONG999"],
+              "query": [
+                { "key": "pageNumber", "value": "0" },
+                { "key": "pageSize", "value": "5" }
+              ]
+            }
+          }
+        },
+
+        {
+          "name": "42 – Paginated PENDING Requests ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('All content PENDING', () => {",
+                  "  pm.response.json().content.forEach(r => pm.expect(r.status).to.eql('PENDING'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{pmToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/resource-requests/paginated/project/{{projectId}}/pending?pageNumber=0&pageSize=5",
+              "host": ["{{baseUrl}}"], "path": ["api","resource-requests","paginated","project","{{projectId}}","pending"],
+              "query": [
+                { "key": "pageNumber", "value": "0" },
+                { "key": "pageSize", "value": "5" }
+              ]
+            }
+          }
+        },
+
+        {
+          "name": "43 – Get Requests by Engineer (valid) ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Returns array', () => pm.expect(pm.response.json()).to.be.an('array'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/resource-requests/by-engineer/{{engineerUserId}}", "host": ["{{baseUrl}}"], "path": ["api","resource-requests","by-engineer","{{engineerUserId}}"] }
+          }
+        },
+
+        {
+          "name": "44 – Get Requests by Engineer (wrong ID) ❌ 404 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404 (no requests for this engineer)', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/resource-requests/by-engineer/USR999", "host": ["{{baseUrl}}"], "path": ["api","resource-requests","by-engineer","USR999"] }
+          }
+        },
+
+        {
+          "name": "45 – Paginated Requests by Engineer (valid) ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Has content', () => pm.expect(pm.response.json().content).to.be.an('array'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/resource-requests/paginated/by-engineer/{{engineerUserId}}?pageNumber=0&pageSize=5",
+              "host": ["{{baseUrl}}"], "path": ["api","resource-requests","paginated","by-engineer","{{engineerUserId}}"],
+              "query": [
+                { "key": "pageNumber", "value": "0" },
+                { "key": "pageSize", "value": "5" }
+              ]
+            }
+          }
+        },
+
+        {
+          "name": "46 – Paginated Requests by Engineer (wrong ID) ❌ 404 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/resource-requests/paginated/by-engineer/USR999?pageNumber=0&pageSize=5",
+              "host": ["{{baseUrl}}"], "path": ["api","resource-requests","paginated","by-engineer","USR999"],
+              "query": [
+                { "key": "pageNumber", "value": "0" },
+                { "key": "pageSize", "value": "5" }
+              ]
+            }
+          }
+        },
+
+        {
+          "name": "47 – Get Requests by Log ID (valid) ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Returns array', () => pm.expect(pm.response.json()).to.be.an('array'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/resource-requests/by-log/{{logId}}", "host": ["{{baseUrl}}"], "path": ["api","resource-requests","by-log","{{logId}}"] }
+          }
+        },
+
+        {
+          "name": "48 – Get Requests by Log ID – WRONG logId ❌ 404 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404 (log not found)', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/resource-requests/by-log/LOGBS00", "host": ["{{baseUrl}}"], "path": ["api","resource-requests","by-log","LOGBS00"] }
+          }
+        },
+
+        {
+          "name": "49 – Paginated Requests by Log (valid) ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Has content', () => pm.expect(pm.response.json().content).to.be.an('array'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/resource-requests/paginated/by-log/{{logId}}?pageNumber=0&pageSize=5",
+              "host": ["{{baseUrl}}"], "path": ["api","resource-requests","paginated","by-log","{{logId}}"],
+              "query": [
+                { "key": "pageNumber", "value": "0" },
+                { "key": "pageSize", "value": "5" }
+              ]
+            }
+          }
+        },
+
+        {
+          "name": "50 – Paginated Requests by Log – WRONG logId ❌ 404 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 404 (log not found)', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/resource-requests/paginated/by-log/LOGBS00?pageNumber=0&pageSize=5",
+              "host": ["{{baseUrl}}"], "path": ["api","resource-requests","paginated","by-log","LOGBS00"],
+              "query": [
+                { "key": "pageNumber", "value": "0" },
+                { "key": "pageSize", "value": "5" }
+              ]
+            }
+          }
+        },
+
+        {
+          "name": "51 – PM: Approve Request ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Status is APPROVED', () => pm.expect(pm.response.json().status).to.eql('APPROVED'));",
+                  "pm.test('resourceId is set', () => pm.expect(pm.response.json().resourceId).to.not.be.null);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{pmToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/resource-requests/{{requestId}}/approve", "host": ["{{baseUrl}}"], "path": ["api","resource-requests","{{requestId}}","approve"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"actionedBy\": \"{{pmUserId}}\",\n  \"resourceId\": \"RESBS001\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "52 – PM: Approve Already-Approved Request ❌ 400 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 400 (not PENDING)', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{pmToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/resource-requests/{{requestId}}/approve", "host": ["{{baseUrl}}"], "path": ["api","resource-requests","{{requestId}}","approve"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"actionedBy\": \"{{pmUserId}}\",\n  \"resourceId\": \"RESBS001\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "53 – PM: Release Request ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Status is RELEASED', () => pm.expect(pm.response.json().status).to.eql('RELEASED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{pmToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/resource-requests/{{requestId}}/release?actionedBy={{pmUserId}}",
+              "host": ["{{baseUrl}}"], "path": ["api","resource-requests","{{requestId}}","release"],
+              "query": [{ "key": "actionedBy", "value": "{{pmUserId}}" }]
+            }
+          }
+        },
+
+        {
+          "name": "54 – Create 2nd Request then Reject it ✅ 201 then 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('requestId2', pm.response.json().requestId || '');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{engineerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/resource-requests", "host": ["{{baseUrl}}"], "path": ["api","resource-requests"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectId\": \"{{projectId}}\",\n  \"resourceType\": \"EQUIPMENT\",\n  \"requirementDescription\": \"Need scaffolding for Block D facade work on levels two through five. Existing scaffolding is fully occupied on Block A and cannot be relocated until that section is complete.\",\n  \"requiredFrom\": \"2026-04-29\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "55 – PM: Reject Request ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Status is REJECTED', () => pm.expect(pm.response.json().status).to.eql('REJECTED'));",
+                  "pm.test('rejectionReason present', () => pm.expect(pm.response.json().rejectionReason).to.not.be.null);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{pmToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/resource-requests/{{requestId2}}/reject", "host": ["{{baseUrl}}"], "path": ["api","resource-requests","{{requestId2}}","reject"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"actionedBy\": \"{{pmUserId}}\",\n  \"rejectionReason\": \"Budget constraints this month. Please re-submit next cycle once procurement approves the scaffolding rental budget.\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "56 – PM: Reject without reason ❌ 400 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 400 (reason required)', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{pmToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/resource-requests/{{requestId2}}/reject", "host": ["{{baseUrl}}"], "path": ["api","resource-requests","{{requestId2}}","reject"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"actionedBy\": \"{{pmUserId}}\",\n  \"rejectionReason\": \"\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "57 – Create 3rd Request then Cancel it ✅ 201 then 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('requestId3', pm.response.json().requestId || '');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{engineerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/api/resource-requests", "host": ["{{baseUrl}}"], "path": ["api","resource-requests"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectId\": \"{{projectId}}\",\n  \"resourceType\": \"LABOUR\",\n  \"requirementDescription\": \"Three additional electricians needed for internal wiring on Block E floors one through three. Current team is delayed and cannot complete wiring before plaster work begins next week.\",\n  \"requiredFrom\": \"2026-04-29\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "58 – Engineer: Cancel Request ✅ 200 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Status is CANCELLED', () => pm.expect(pm.response.json().status).to.eql('CANCELLED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/resource-requests/{{requestId3}}/cancel?cancelledBy={{engineerUserId}}",
+              "host": ["{{baseUrl}}"], "path": ["api","resource-requests","{{requestId3}}","cancel"],
+              "query": [{ "key": "cancelledBy", "value": "{{engineerUserId}}" }]
+            }
+          }
+        },
+
+        {
+          "name": "59 – Cancel Already-Cancelled Request ❌ 400 Expected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 400 (not PENDING)', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{engineerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/resource-requests/{{requestId3}}/cancel?cancelledBy={{engineerUserId}}",
+              "host": ["{{baseUrl}}"], "path": ["api","resource-requests","{{requestId3}}","cancel"],
+              "query": [{ "key": "cancelledBy", "value": "{{engineerUserId}}" }]
+            }
+          }
+        }
+
+      ]
+    }
+
+  ]
+}
+

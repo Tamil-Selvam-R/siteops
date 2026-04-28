@@ -1,0 +1,431 @@
+### ============================================================
+### BuildSmart SiteOps - COMPLETE Endpoint Test Document
+### Scope: SiteOps service only (no IAM/PM module endpoints)
+### Base URL: http://localhost:8087
+### ============================================================
+
+@baseUrl = http://localhost:8087
+@seToken = REPLACE_WITH_SITE_ENGINEER_JWT
+@pmToken = REPLACE_WITH_PROJECT_MANAGER_JWT
+
+@projectId = BSPR001
+@logId = LOGBS001
+@issueId = ISSBS001
+@requestId = RREBS001
+@approvalId = APRSE001
+@notificationId = NOTBS001
+@engineerUserId = BSSE001
+@pmUserId = PM-{{projectId}}
+
+
+### ============================================================
+### 0) PUBLIC / HEALTH
+### ============================================================
+
+### 0.1 Service health (public)
+GET {{baseUrl}}/actuator/health
+Accept: application/json
+
+###
+
+### 0.2 Instance info (public, allowed in SecurityConfig)
+GET {{baseUrl}}/api/sitelogs/instance-info
+Accept: application/json
+
+
+### ============================================================
+### 1) SITE LOG ENDPOINTS
+### Base mapping: /api/sitelogs
+### Alternate mapping also supported: /api/siteops/sitelogs
+### ============================================================
+
+### 1.1 Create site log
+POST {{baseUrl}}/api/sitelogs
+Authorization: Bearer {{seToken}}
+Content-Type: application/json
+
+{
+  "projectId": "{{projectId}}",
+  "logDate": "2026-04-26",
+  "activities": "Completed concrete reinforcement work for columns in Block A. Team performed shutter alignment checks, material staging, safety briefing, and progress tracking with site supervisor oversight throughout the shift.",
+  "issuesSummary": "Minor delay due to late gravel delivery; no safety incident reported.",
+  "progressPercent": 42.50
+}
+
+###
+
+### 1.2 Get site log by ID
+GET {{baseUrl}}/api/sitelogs/{{logId}}
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 1.3 Revise rejected site log
+PATCH {{baseUrl}}/api/sitelogs/{{logId}}/revise?revisionNote=Corrected%20progress%20value%20after%20measurement%20recheck
+Authorization: Bearer {{seToken}}
+Content-Type: application/json
+
+{
+  "activities": "Completed concrete reinforcement and inspection updates for Block A columns, verified bar spacing, updated activity sequencing, coordinated with quality team, and logged corrected progress against approved work package.",
+  "issuesSummary": "No active blockers after rework confirmation.",
+  "progressPercent": 40.00
+}
+
+###
+
+### 1.4 Upload photo for log (multipart)
+POST {{baseUrl}}/api/sitelogs/{{logId}}/photo-upload
+Authorization: Bearer {{seToken}}
+Content-Type: multipart/form-data; boundary=SiteOpsBoundary
+
+--SiteOpsBoundary
+Content-Disposition: form-data; name="photo"; filename="site-proof.jpg"
+Content-Type: image/jpeg
+
+< ./test-data/site-proof.jpg
+--SiteOpsBoundary--
+
+###
+
+### 1.5 List site logs by project (optional from/to)
+GET {{baseUrl}}/api/sitelogs?projectId={{projectId}}
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 1.6 List site logs by project + date range
+GET {{baseUrl}}/api/sitelogs?projectId={{projectId}}&from=2026-04-01&to=2026-04-30
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 1.7 Paginated list
+GET {{baseUrl}}/api/sitelogs/paginated/list?projectId={{projectId}}&pageNumber=0&pageSize=10&sortBy=logDate&sortDirection=DESC
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 1.8 Paginated date-range list
+GET {{baseUrl}}/api/sitelogs/paginated/date-range?projectId={{projectId}}&from=2026-04-01&to=2026-04-30&pageNumber=0&pageSize=10&sortBy=logDate&sortDirection=DESC
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 1.9 Get by specific date
+GET {{baseUrl}}/api/sitelogs/by-date?projectId={{projectId}}&date=2026-04-26
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 1.10 Get latest log by project
+GET {{baseUrl}}/api/sitelogs/latest/{{projectId}}
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 1.11 Alternate base mapping compatibility check
+GET {{baseUrl}}/api/siteops/sitelogs/{{logId}}
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+
+### ============================================================
+### 2) ISSUE ENDPOINTS
+### Base mapping: /api/issues
+### ============================================================
+
+### 2.1 Create issue
+POST {{baseUrl}}/api/issues
+Authorization: Bearer {{seToken}}
+Content-Type: application/json
+
+{
+  "projectId": "{{projectId}}",
+  "logId": "{{logId}}",
+  "description": "Scaffolding joint instability detected at Block B Level 3. Multiple clamps require immediate tightening and safety inspection before workers proceed to upper deck operations.",
+  "severity": "HIGH"
+}
+
+###
+
+### 2.2 Get issue by ID
+GET {{baseUrl}}/api/issues/{{issueId}}
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 2.3 Update issue (PM/ADMIN role required)
+PATCH {{baseUrl}}/api/issues/{{issueId}}
+Authorization: Bearer {{pmToken}}
+Content-Type: application/json
+
+{
+  "status": "IN_PROGRESS",
+  "assignedTo": "BSSE001",
+  "resolutionNotes": "Assigned to site engineer for correction and verification."
+}
+
+###
+
+### 2.4 List issues by project
+GET {{baseUrl}}/api/issues?projectId={{projectId}}
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 2.5 List issues by status
+GET {{baseUrl}}/api/issues?projectId={{projectId}}&status=OPEN
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 2.6 List issues by severity
+GET {{baseUrl}}/api/issues?projectId={{projectId}}&severity=HIGH
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 2.7 List issues by reporter
+GET {{baseUrl}}/api/issues?projectId={{projectId}}&reportedBy={{engineerUserId}}
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 2.8 Paginated issues list
+GET {{baseUrl}}/api/issues/paginated/list?projectId={{projectId}}&pageNumber=0&pageSize=10&sortBy=reportedAt&sortDirection=DESC
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 2.9 Paginated by status
+GET {{baseUrl}}/api/issues/paginated/by-status?projectId={{projectId}}&status=OPEN&pageNumber=0&pageSize=10&sortBy=reportedAt&sortDirection=DESC
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 2.10 Paginated by severity
+GET {{baseUrl}}/api/issues/paginated/by-severity?projectId={{projectId}}&severity=HIGH&pageNumber=0&pageSize=10&sortBy=reportedAt&sortDirection=DESC
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 2.11 Paginated by reporter
+GET {{baseUrl}}/api/issues/paginated/by-reporter?projectId={{projectId}}&reportedBy={{engineerUserId}}&pageNumber=0&pageSize=10&sortBy=reportedAt&sortDirection=DESC
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 2.12 Get issues by log
+GET {{baseUrl}}/api/issues/by-log/{{logId}}
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+
+### ============================================================
+### 3) RESOURCE REQUEST ENDPOINTS
+### Base mapping: /api/resource-requests
+### ============================================================
+
+### 3.1 Create resource request
+POST {{baseUrl}}/api/resource-requests
+Authorization: Bearer {{seToken}}
+Content-Type: application/json
+
+{
+  "projectId": "{{projectId}}",
+  "logId": "{{logId}}",
+  "resourceType": "EQUIPMENT",
+  "requirementDescription": "Need one tower crane for slab lifting operations in Block C levels 4 to 6 for two weeks to maintain concrete cycle milestones.",
+  "requiredFrom": "2026-05-01",
+  "requiredUntil": "2026-05-15"
+}
+
+###
+
+### 3.2 Get request by ID
+GET {{baseUrl}}/api/resource-requests/{{requestId}}
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 3.3 List by project
+GET {{baseUrl}}/api/resource-requests/project/{{projectId}}
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 3.4 Paginated by project
+GET {{baseUrl}}/api/resource-requests/paginated/project/{{projectId}}?pageNumber=0&pageSize=10&sortBy=requestedAt&sortDirection=DESC
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 3.5 Pending by project
+GET {{baseUrl}}/api/resource-requests/project/{{projectId}}/pending
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 3.6 Paginated pending by project
+GET {{baseUrl}}/api/resource-requests/paginated/project/{{projectId}}/pending?pageNumber=0&pageSize=10&sortBy=requestedAt&sortDirection=DESC
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 3.7 List by engineer
+GET {{baseUrl}}/api/resource-requests/by-engineer/{{engineerUserId}}
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 3.8 Paginated by engineer
+GET {{baseUrl}}/api/resource-requests/paginated/by-engineer/{{engineerUserId}}?pageNumber=0&pageSize=10&sortBy=requestedAt&sortDirection=DESC
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 3.9 List by log
+GET {{baseUrl}}/api/resource-requests/by-log/{{logId}}
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 3.10 Paginated by log
+GET {{baseUrl}}/api/resource-requests/paginated/by-log/{{logId}}?pageNumber=0&pageSize=10&sortBy=requestedAt&sortDirection=DESC
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 3.11 Cancel request (SE withdraw pending request)
+POST {{baseUrl}}/api/resource-requests/{{requestId}}/cancel?cancelledBy={{engineerUserId}}
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+
+### ============================================================
+### 4) PM APPROVAL / REJECTION ENDPOINTS
+### Base mapping: /api/siteops-approvals
+### These verify SiteOps <-> PM communication behavior
+### ============================================================
+
+### 4.1 Get approval by ID
+GET {{baseUrl}}/api/siteops-approvals/{{approvalId}}
+Authorization: Bearer {{pmToken}}
+Accept: application/json
+
+###
+
+### 4.2 Get all approvals by project
+GET {{baseUrl}}/api/siteops-approvals/project/{{projectId}}
+Authorization: Bearer {{pmToken}}
+Accept: application/json
+
+###
+
+### 4.3 Get pending approvals by project (PM dashboard)
+GET {{baseUrl}}/api/siteops-approvals/project/{{projectId}}/pending
+Authorization: Bearer {{pmToken}}
+Accept: application/json
+
+###
+
+### 4.4 Get approvals by reference
+GET {{baseUrl}}/api/siteops-approvals/by-reference?referenceType=SITE_LOG&referenceId={{logId}}
+Authorization: Bearer {{pmToken}}
+Accept: application/json
+
+###
+
+### 4.5 Approve (JSON body style)
+POST {{baseUrl}}/api/siteops-approvals/{{approvalId}}/approve
+Authorization: Bearer {{pmToken}}
+Content-Type: application/json
+
+{
+  "actionedBy": "BSPM001",
+  "resourceId": "RESBS003",
+  "comments": "Approved after reviewing site requirement."
+}
+
+###
+
+### 4.6 Approve (query param style)
+POST {{baseUrl}}/api/siteops-approvals/{{approvalId}}/approve?actionedBy=BSPM001&resourceId=RESBS003&comments=Approved%20via%20query%20style
+Authorization: Bearer {{pmToken}}
+Accept: application/json
+
+###
+
+### 4.7 Reject (reason mandatory)
+POST {{baseUrl}}/api/siteops-approvals/{{approvalId}}/reject?actionedBy=BSPM001&reason=Insufficient%20details%20provided%20please%20revise
+Authorization: Bearer {{pmToken}}
+Accept: application/json
+
+
+### ============================================================
+### 5) NOTIFICATION ENDPOINTS
+### Base mappings: /api/notifications and /api/siteops-notifications
+### ============================================================
+
+### 5.1 PM inbox (project-scoped synthetic user)
+GET {{baseUrl}}/api/notifications/{{pmUserId}}
+Authorization: Bearer {{pmToken}}
+Accept: application/json
+
+###
+
+### 5.2 SE inbox
+GET {{baseUrl}}/api/notifications/{{engineerUserId}}
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 5.3 Mark notification as read
+PATCH {{baseUrl}}/api/notifications/{{notificationId}}/read?userId={{engineerUserId}}
+Authorization: Bearer {{seToken}}
+Accept: application/json
+
+###
+
+### 5.4 Alternate notification base mapping compatibility check
+GET {{baseUrl}}/api/siteops-notifications/{{pmUserId}}
+Authorization: Bearer {{pmToken}}
+Accept: application/json
+
+
+### ============================================================
+### QUICK PM COMMUNICATION CHECKLIST (SITEOPS ONLY)
+### 1) Create SiteLog/Issue/ResourceRequest as SE
+### 2) GET /api/notifications/PM-{projectId}
+### 3) GET /api/siteops-approvals/project/{projectId}/pending
+### 4) POST approve or reject
+### 5) GET /api/notifications/{SE_USER_ID}
+### 6) GET parent entity to confirm state change
+### ============================================================
+
