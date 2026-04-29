@@ -80,26 +80,11 @@ public class SiteLog {
     private String photoUrl;
 
     /**
-     * The latest approvalId (APRSE001 format) for this site log.
-     * Updated each time SE re-submits a rejected log.
-     * PM uses this ID to approve or reject via POST /api/siteops-approvals/{approvalId}/approve|reject.
+     * Approval ID generated when this log is submitted (e.g. APRSE001).
+     * PM uses this ID to approve or reject the log via the approval-result endpoint.
      */
     @Column(name = "approval_id", length = 20)
     private String approvalId;
-
-    /**
-     * How many times the SE has revised and re-submitted this log after a rejection.
-     * 0 = original submission, 1 = first revision, 2 = second revision, …
-     */
-    @Column(name = "revision_number", nullable = false)
-    private int revisionNumber = 0;
-
-    /**
-     * SE's note explaining what was changed in the latest revision.
-     * Only populated on re-submissions (revisionNumber > 0).
-     */
-    @Column(name = "revision_note", columnDefinition = "TEXT")
-    private String revisionNote;
 }
 
 

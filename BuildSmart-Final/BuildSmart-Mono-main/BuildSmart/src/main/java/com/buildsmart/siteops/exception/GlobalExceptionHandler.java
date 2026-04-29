@@ -33,6 +33,17 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<Map<String, Object>> handleIllegalState(IllegalStateException ex) {
+        // Distinguish between "PM service unreachable" (503) and business rule violations (422)
+        String msg = ex.getMessage() != null ? ex.getMessage() : "Operation not allowed.";
+        if (msg.contains("Unable to reach") || msg.contains("unavailable")) {
+            return build(HttpStatus.SERVICE_UNAVAILABLE, msg);
+        }
+        // Business rule: no task assigned, project not started, etc.
+        return build(HttpStatus.UNPROCESSABLE_ENTITY, msg);
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<Map<String, Object>> handleValidation(MethodArgumentNotValidException ex) {
         String msg = ex.getBindingResult().getFieldErrors().stream()

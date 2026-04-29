@@ -2,7 +2,9 @@ package com.buildsmart.siteops.dto;
 
 import com.buildsmart.siteops.enums.IssueSeverity;
 import com.buildsmart.siteops.enums.IssueStatus;
+import com.buildsmart.siteops.enums.ResourceType;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 public record IssueResponse(
@@ -17,8 +19,12 @@ public record IssueResponse(
         String assignedTo,
         String resolutionNotes,
         LocalDateTime resolvedAt,
-        /** Approval ID (APRSE001) – PM uses this to acknowledge or reject the issue. */
-        String approvalId
+        String approvalId,
+        // Resource request (nullable – only present when SE requested resources)
+        ResourceType resourceType,
+        String resourceDescription,
+        LocalDate resourceFromDate,
+        LocalDate resourceToDate
 ) {}
 
 

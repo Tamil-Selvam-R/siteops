@@ -2,13 +2,14 @@ package com.buildsmart.siteops.client;
 
 import com.buildsmart.siteops.client.dto.IAMApiResponse;
 import com.buildsmart.siteops.client.dto.UserDto;
+import com.buildsmart.siteops.client.fallback.IAMServiceClientFallbackFactory;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 
-@FeignClient(name = "iam-service", url = "${feign.client.iam-service.url:http://localhost:8082}")
+@FeignClient(name = "iam-service", fallbackFactory = IAMServiceClientFallbackFactory.class)
 public interface IAMServiceClient {
 
     @GetMapping("/users/profile")
@@ -30,4 +31,3 @@ public interface IAMServiceClient {
             @RequestParam("email") String email,
             @RequestHeader("Authorization") String authorization);
 }
-

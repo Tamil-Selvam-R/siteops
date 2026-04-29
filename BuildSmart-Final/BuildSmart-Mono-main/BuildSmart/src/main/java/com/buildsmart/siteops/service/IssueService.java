@@ -11,7 +11,7 @@ import java.util.List;
 
 public interface IssueService {
 
-    IssueResponse createIssue(IssueRequest request, String reportedBy);
+    IssueResponse createIssue(IssueRequest request, String reportedBy, String authorization);
 
     IssueResponse getIssueById(String issueId);
 

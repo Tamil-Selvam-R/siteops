@@ -1,15 +1,10 @@
 package com.buildsmart.siteops.enums;
 
 /**
- * Resource types accepted by the SiteOps module.
- *
- * Canonical names: LABOUR, EQUIPMENT
- * Accepted aliases (case-insensitive via parseResourceType):
- *   LABOUR    → also matches: Labour, Labor, LABOR, labour, labor
- *   EQUIPMENT → also matches: Equipment, equipment
+ * Type of resource a Site Engineer may request alongside an Issue report.
  */
 public enum ResourceType {
-    LABOUR,
+    LABOR,
     EQUIPMENT
 }
 

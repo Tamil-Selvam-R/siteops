@@ -14,6 +14,8 @@ public interface IssueRepository extends JpaRepository<Issue, String> {
 
     Optional<Issue> findTopByOrderByIssueIdDesc();
 
+    Optional<Issue> findTopByApprovalIdNotNullOrderByApprovalIdDesc();
+
     List<Issue> findByProjectIdOrderByReportedAtDesc(String projectId);
 
     List<Issue> findByProjectIdAndStatus(String projectId, IssueStatus status);

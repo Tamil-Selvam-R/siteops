@@ -1,8 +1,7 @@
 package com.buildsmart.siteops.service.impl;
 
-import com.buildsmart.siteops.dto.SiteLogUpdateRequest;
-import com.buildsmart.siteops.enums.ApprovalReferenceType;
-import com.buildsmart.siteops.enums.SiteLogReviewStatus;
+import com.buildsmart.siteops.client.ProjectManagerClient;
+import com.buildsmart.siteops.client.dto.ProjectDto;
 import com.buildsmart.siteops.exception.DuplicateResourceException;
 import com.buildsmart.siteops.exception.ResourceNotFoundException;
 import com.buildsmart.siteops.notification.NotificationService;
@@ -15,10 +14,10 @@ import com.buildsmart.siteops.dto.SiteLogResponse;
 import com.buildsmart.siteops.entity.SiteLog;
 import com.buildsmart.siteops.repository.SiteLogRepository;
 import com.buildsmart.siteops.service.SiteLogService;
-import com.buildsmart.siteops.service.SiteOpsApprovalService;
-import com.buildsmart.siteops.validator.ProjectExistenceValidator;
 import com.buildsmart.siteops.validator.SiteLogValidator;
+import feign.FeignException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -36,24 +35,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
-/**
- * Site Log business logic.
- *
- * Workflow:
- *  1. SE submits a daily log -> approval APRSE00X auto-created -> PM notified.
- *  2. PM calls POST /api/siteops-approvals/{approvalId}/approve or /reject.
- *  3. SE notified of decision.
- *  4. If rejected -> SE calls PATCH /api/sitelogs/{logId}/revise -> new approval, revisionNumber++.
- */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class SiteLogServiceImpl implements SiteLogService {
 
-    private final SiteLogRepository         siteLogRepository;
-    private final SiteLogValidator          siteLogValidator;
-    private final ProjectExistenceValidator projectExistenceValidator;
-    private final NotificationService       notificationService;
-    private final SiteOpsApprovalService    approvalService;
+    private final SiteLogRepository   siteLogRepository;
+    private final SiteLogValidator    siteLogValidator;
+    private final NotificationService notificationService;
+    private final ProjectManagerClient projectManagerClient;
 
     @Value("${app.upload.dir:uploads/sitelogs/}")
     private String uploadDir;
@@ -89,18 +79,23 @@ public class SiteLogServiceImpl implements SiteLogService {
 
     @Override
     @Transactional
-    public SiteLogResponse createSiteLog(SiteLogRequest request, String submittedBy) {
+    public SiteLogResponse createSiteLog(SiteLogRequest request, String submittedBy, String authorization) {
         if (submittedBy == null || submittedBy.isBlank())
             throw new IllegalArgumentException("Authenticated user (submittedBy) is required.");
 
         siteLogValidator.validate(request);
-        projectExistenceValidator.ensureProjectExists(request.projectId());
 
-        if (siteLogRepository.existsByProjectIdAndLogDate(request.projectId(), request.logDate())) {
+        // request.logDate() is already validated to be today by SiteLogValidator.
+        LocalDate logDate = request.logDate();
+
+        // ── Validate project exists in PM + check date boundaries ──────────
+        ProjectDto project = fetchProjectOrThrow(request.projectId(), authorization);
+        validateLogDateWithinProject(logDate, project);
+
+        if (siteLogRepository.existsByProjectIdAndLogDate(request.projectId(), logDate)) {
             throw new DuplicateResourceException(
                     "A site log already exists for project " + request.projectId()
-                    + " on " + request.logDate()
-                    + ". Use the revise endpoint to amend a rejected log.");
+                    + " on " + logDate + ". Only one site log per project per day is allowed.");
         }
 
         siteLogRepository.findTopByProjectIdOrderByLogDateDesc(request.projectId())
@@ -113,83 +108,28 @@ public class SiteLogServiceImpl implements SiteLogService {
                     }
                 });
 
-        String lastId = siteLogRepository.findTopByOrderByLogIdDesc()
+        // ── Generate IDs ─────────────────────────────────────────────────
+        String lastLogId = siteLogRepository.findTopByOrderByLogIdDesc()
                 .map(SiteLog::getLogId).orElse(null);
+        String lastApprovalId = siteLogRepository.findTopByApprovalIdNotNullOrderByApprovalIdDesc()
+                .map(SiteLog::getApprovalId).orElse(null);
 
         SiteLog log = new SiteLog();
-        log.setLogId(IdGeneratorUtil.nextSiteLogId(lastId));
+        log.setLogId(IdGeneratorUtil.nextSiteLogId(lastLogId));
         log.setProjectId(request.projectId());
-        log.setLogDate(request.logDate());
+        log.setLogDate(logDate);
         log.setActivities(request.activities());
         log.setIssuesSummary(request.issuesSummary());
         log.setProgressPercent(request.progressPercent());
         log.setSubmittedBy(submittedBy);
         log.setSubmittedAt(LocalDateTime.now());
         log.setPhotoUrl(null);
-        log.setRevisionNumber(0);
-        log.setRevisionNote(null);
+        log.setApprovalId(IdGeneratorUtil.nextApprovalId(lastApprovalId));
 
         SiteLog saved = siteLogRepository.save(log);
 
-        // Generate approval record -> PM gets notified with approvalId
-        var approval = approvalService.createApproval(
-                ApprovalReferenceType.SITE_LOG, saved.getLogId(),
-                saved.getProjectId(), submittedBy, 0);
-        saved.setApprovalId(approval.approvalId());
-        saved = siteLogRepository.save(saved);
-
-        return toResponse(saved);
-    }
-
-    /* ============================================================
-       REVISE  -- SE corrects a REJECTED log and re-submits
-       ============================================================ */
-
-    @Override
-    @Transactional
-    public SiteLogResponse reviseSiteLog(String logId, SiteLogUpdateRequest request,
-                                          String revisionNote, String submittedBy) {
-        if (submittedBy == null || submittedBy.isBlank())
-            throw new IllegalArgumentException("Authenticated user (submittedBy) is required.");
-        if (revisionNote == null || revisionNote.isBlank())
-            throw new IllegalArgumentException("revisionNote is required -- explain what you changed.");
-
-        SiteLog log = find(logId);
-
-        if (!submittedBy.equals(log.getSubmittedBy()))
-            throw new IllegalArgumentException(
-                    "Only the original site engineer who submitted this log can revise it.");
-        if (log.getReviewStatus() != SiteLogReviewStatus.REJECTED)
-            throw new IllegalStateException(
-                    "Only REJECTED site logs can be revised. Current status: " + log.getReviewStatus()
-                    + ". PENDING logs are awaiting PM review; APPROVED logs cannot be changed.");
-
-        if (request.activities() != null && !request.activities().isBlank())
-            log.setActivities(request.activities());
-        if (request.issuesSummary() != null && !request.issuesSummary().isBlank())
-            log.setIssuesSummary(request.issuesSummary());
-        if (request.progressPercent() != null)
-            log.setProgressPercent(request.progressPercent());
-
-        // Reset for fresh PM decision
-        log.setReviewStatus(SiteLogReviewStatus.PENDING);
-        log.setReviewedBy(null);
-        log.setReviewedAt(null);
-        log.setReviewerComments(null);
-        log.setSubmittedAt(LocalDateTime.now());
-
-        int newRevision = log.getRevisionNumber() + 1;
-        log.setRevisionNumber(newRevision);
-        log.setRevisionNote(revisionNote);
-
-        SiteLog saved = siteLogRepository.save(log);
-
-        // New approval for the revised submission
-        var approval = approvalService.createApproval(
-                ApprovalReferenceType.SITE_LOG, saved.getLogId(),
-                saved.getProjectId(), submittedBy, newRevision);
-        saved.setApprovalId(approval.approvalId());
-        saved = siteLogRepository.save(saved);
+        // ── Notify PM via Feign (fire-and-forget; log on failure) ─────────
+        notifyPMSiteLogSubmitted(saved, submittedBy, request.activities(), authorization);
 
         return toResponse(saved);
     }
@@ -266,7 +206,6 @@ public class SiteLogServiceImpl implements SiteLogService {
 
         if (projectId == null || projectId.isBlank())
             throw new IllegalArgumentException("projectId is required.");
-        projectExistenceValidator.ensureProjectExists(projectId);
 
         Pageable pageable = PaginationUtil.getPageable(pageNumber, pageSize, sortBy, sortDirection);
         Page<SiteLog> page = siteLogRepository.findByProjectId(projectId, pageable);
@@ -294,7 +233,6 @@ public class SiteLogServiceImpl implements SiteLogService {
             throw new IllegalArgumentException("Both 'from' and 'to' dates are required.");
         if (to.isBefore(from))
             throw new IllegalArgumentException("'to' date must be on or after 'from' date.");
-        projectExistenceValidator.ensureProjectExists(projectId);
 
         Pageable pageable = PaginationUtil.getPageable(pageNumber, pageSize, sortBy, sortDirection);
         Page<SiteLog> page = siteLogRepository.findByProjectIdAndLogDateBetween(projectId, from, to, pageable);
@@ -326,9 +264,72 @@ public class SiteLogServiceImpl implements SiteLogService {
                 s.getLogId(), s.getProjectId(), s.getLogDate(), s.getActivities(),
                 s.getIssuesSummary(), s.getProgressPercent(), s.getSubmittedBy(),
                 s.getSubmittedAt(), s.getReviewStatus(), s.getReviewedBy(), s.getReviewedAt(),
-                s.getReviewerComments(), s.getPhotoUrl(),
-                s.getApprovalId(), s.getRevisionNumber(), s.getRevisionNote()
+                s.getReviewerComments(), s.getPhotoUrl(), s.getApprovalId()
         );
+    }
+
+    /**
+     * Fetch the project from PM service.
+     * Uses the caller's Authorization header (Bearer token) forwarded via Feign.
+     * The endpoint is the new SiteOps integration endpoint in PM (/notifications/siteops/project/{id})
+     * accessible by SITE_ENGINEER role per PM's security config.
+     */
+    private ProjectDto fetchProjectOrThrow(String projectId, String authorization) {
+        try {
+            ProjectDto project = projectManagerClient.getProject(projectId, authorization);
+            // Resilience4j fallback returns null when PM is unreachable
+            if (project == null) {
+                throw new IllegalStateException(
+                        "Unable to reach the Project Manager service to validate project '" + projectId
+                        + "'. Please ensure the PM service is running and try again.");
+            }
+            return project;
+        } catch (IllegalStateException e) {
+            throw e;
+        } catch (FeignException.NotFound e) {
+            throw new ResourceNotFoundException(
+                    "Project '" + projectId + "' does not exist in the Project Manager system. "
+                    + "Make sure the PM has created this project before submitting a site log.");
+        } catch (FeignException e) {
+            log.warn("Could not reach Project Manager service to validate project '{}': {}", projectId, e.getMessage());
+            throw new IllegalStateException(
+                    "Unable to reach the Project Manager service to validate project '" + projectId
+                    + "'. Please try again in a moment.");
+        }
+    }
+
+    private void validateLogDateWithinProject(LocalDate logDate, ProjectDto project) {
+        // logDate is already validated to be today by SiteLogValidator.
+        // Here we check that today falls within the project's active period.
+        if (logDate.isBefore(project.startDate())) {
+            throw new IllegalArgumentException(
+                    "Project '" + project.projectId() + "' has not started yet. "
+                    + "It is scheduled to start on " + project.startDate() + ". "
+                    + "You can only create site logs from " + project.startDate() + " onwards.");
+        }
+        if (logDate.isAfter(project.endDate())) {
+            throw new IllegalArgumentException(
+                    "Project '" + project.projectId() + "' ended on " + project.endDate() + ". "
+                    + "Site logs cannot be created after the project end date.");
+        }
+    }
+
+    private void notifyPMSiteLogSubmitted(SiteLog saved, String submittedBy, String activities, String authorization) {
+        try {
+            String shortActivities = activities != null && activities.length() > 100
+                    ? activities.substring(0, 100) + "..." : activities;
+            projectManagerClient.notifyPMSiteLogSubmitted(
+                    new ProjectManagerClient.SiteLogNotificationPayload(
+                            saved.getLogId(),
+                            saved.getProjectId(),
+                            submittedBy,
+                            saved.getApprovalId(),
+                            shortActivities
+                    ), authorization);
+        } catch (Exception e) {
+            log.warn("PM notification for site log '{}' could not be sent: {}", saved.getLogId(), e.getMessage());
+            // Intentionally non-blocking — site log is already saved.
+        }
     }
 
     private String savePhoto(MultipartFile photo) {

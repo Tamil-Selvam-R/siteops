@@ -4,7 +4,6 @@ import com.buildsmart.siteops.dto.PaginatedResponse;
 import com.buildsmart.siteops.dto.SiteLogRequest;
 import com.buildsmart.siteops.dto.SiteLogPhotoUploadResponse;
 import com.buildsmart.siteops.dto.SiteLogResponse;
-import com.buildsmart.siteops.dto.SiteLogUpdateRequest;
 import com.buildsmart.siteops.security.AuthenticationHelper;
 import com.buildsmart.siteops.service.SiteLogService;
 import com.buildsmart.siteops.util.PaginationUtil;
@@ -66,7 +65,7 @@ public class SiteLogController {
         // Extract submittedBy directly from JWT token (with module validation)
         String submittedBy = authenticationHelper.extractUserIdFromHeader(authorization);
 
-        SiteLogResponse created = siteLogService.createSiteLog(request, submittedBy);
+         SiteLogResponse created = siteLogService.createSiteLog(request, submittedBy, authorization);
         return ResponseEntity
                 .created(URI.create("/api/sitelogs/" + created.logId()))
                 .body(created);
@@ -78,28 +77,6 @@ public class SiteLogController {
         return ResponseEntity.ok(siteLogService.getSiteLogById(logId));
     }
 
-    /**
-     * PATCH /api/sitelogs/{logId}/revise
-     *
-     * Site Engineer corrects a REJECTED site log and re-submits it for PM approval.
-     * - Only the original submitter can call this.
-     * - Only REJECTED logs can be revised (PENDING = already awaiting PM; APPROVED = finalised).
-     * - A new approvalId (APRSE00X) is generated and PM is re-notified automatically.
-     * - revisionNumber is incremented (Revision #1, #2, …) so audit trail is clear.
-     *
-     * Body: same as SiteLogUpdateRequest (activities / issuesSummary / progressPercent).
-     * Query param: revisionNote (required) — explain what you fixed.
-     */
-    @PatchMapping("/{logId}/revise")
-    public ResponseEntity<SiteLogResponse> revise(
-            @PathVariable String logId,
-            @Valid @RequestBody SiteLogUpdateRequest request,
-            @RequestParam String revisionNote,
-            @RequestHeader("Authorization") String authorization) {
-
-        String submittedBy = authenticationHelper.extractUserIdFromHeader(authorization);
-        return ResponseEntity.ok(siteLogService.reviseSiteLog(logId, request, revisionNote, submittedBy));
-    }
 
     @GetMapping
     public ResponseEntity<List<SiteLogResponse>> list(

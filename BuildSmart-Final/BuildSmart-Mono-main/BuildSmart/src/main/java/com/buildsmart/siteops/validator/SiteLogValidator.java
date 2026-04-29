@@ -24,11 +24,13 @@ public class SiteLogValidator {
         if (request.logDate() == null) {
             throw new IllegalArgumentException("Log date is required.");
         }
+        // Site log must always be for today — no back-dated or future entries.
+        // The project start/end date boundary is validated separately in the service.
         if (!request.logDate().isEqual(LocalDate.now())) {
             throw new IllegalArgumentException(
-                    "Site logs can only be created for today's date ("
-                    + LocalDate.now() + "). You provided: " + request.logDate()
-                    + ". Back-dated and future-dated entries are not allowed.");
+                    "Log date must be today's date (" + LocalDate.now() + "). "
+                    + "You provided: " + request.logDate() + ". "
+                    + "Back-dated and future-dated entries are not allowed.");
         }
 
         // ── Progress percent ────────────────────────────────────────────────

@@ -1,5 +1,7 @@
 package com.buildsmart.siteops.service.impl;
 
+import com.buildsmart.siteops.client.ProjectManagerClient;
+import com.buildsmart.siteops.client.dto.ProjectDto;
 import com.buildsmart.siteops.exception.ResourceNotFoundException;
 import com.buildsmart.siteops.notification.NotificationService;
 import com.buildsmart.siteops.util.IdGeneratorUtil;
@@ -15,38 +17,29 @@ import com.buildsmart.siteops.repository.IssueRepository;
 import com.buildsmart.siteops.repository.SiteLogRepository;
 import com.buildsmart.siteops.service.IssueService;
 import com.buildsmart.siteops.validator.IssueValidator;
-import com.buildsmart.siteops.validator.ProjectExistenceValidator;
+import feign.FeignException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
 
-/**
- * Issue business logic.
- *
- * Construction workflow:
- *  1. Site Engineer reports an issue (linked optionally to a SiteLog).
- *  2. CRITICAL severity → immediate notification to Project Manager + auto-status ESCALATED.
- *  3. HIGH severity → notification to PM.
- *  4. PM assigns the issue to a user and tracks resolution.
- *  5. When resolved, site engineer marks it RESOLVED; PM closes it.
- *  6. Issue severity is immutable after creation (audit trail requirement).
- */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class IssueServiceImpl implements IssueService {
 
-    private final IssueRepository    issueRepository;
-    private final SiteLogRepository  siteLogRepository;
-    private final IssueValidator     issueValidator;
-    private final ProjectExistenceValidator projectExistenceValidator;
+    private final IssueRepository     issueRepository;
+    private final SiteLogRepository   siteLogRepository;
+    private final IssueValidator      issueValidator;
     private final NotificationService notificationService;
-    private final com.buildsmart.siteops.service.SiteOpsApprovalService approvalService;
+    private final ProjectManagerClient projectManagerClient;
 
     /* ════════════════════════════════════════════════════════════
        CREATE
@@ -54,27 +47,37 @@ public class IssueServiceImpl implements IssueService {
 
     @Override
     @Transactional
-    public IssueResponse createIssue(IssueRequest request, String reportedBy) {
+    public IssueResponse createIssue(IssueRequest request, String reportedBy, String authorization) {
 
         if (reportedBy == null || reportedBy.isBlank()) {
             throw new IllegalArgumentException("Authenticated user (reportedBy) is required.");
         }
 
         issueValidator.validate(request);
-        projectExistenceValidator.ensureProjectExists(request.projectId());
 
-        // ── If logId provided, it must exist ────────────────────────────────
-        if (request.logId() != null && !request.logId().isBlank()) {
-            if (!siteLogRepository.existsById(request.logId())) {
-                throw new ResourceNotFoundException(
-                        "Site log not found: " + request.logId()
-                        + ". If linking to a log, it must exist first.");
-            }
+        // ── Validate project exists in PM + check that today is within project dates ──
+        validateProjectForIssue(request.projectId(), authorization);
+
+        // ── logId is required — validate it exists and belongs to the same project ──
+        var siteLog = siteLogRepository.findById(request.logId())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Site log not found: '" + request.logId() + "'. "
+                        + "You can only report an issue against an existing site log."));
+
+        if (!siteLog.getProjectId().equals(request.projectId())) {
+            throw new IllegalArgumentException(
+                    "Project ID mismatch: site log '" + request.logId()
+                    + "' belongs to project '" + siteLog.getProjectId()
+                    + "', but you submitted project '" + request.projectId() + "'. "
+                    + "The issue projectId must match the site log's project.");
         }
 
         // ── Build entity ─────────────────────────────────────────────────────
         String lastId = issueRepository.findTopByOrderByIssueIdDesc()
                 .map(Issue::getIssueId).orElse(null);
+
+        String lastApprovalId = issueRepository.findTopByApprovalIdNotNullOrderByApprovalIdDesc()
+                .map(Issue::getApprovalId).orElse(null);
 
         // CRITICAL issues are immediately escalated to avoid them sitting OPEN
         IssueStatus initialStatus = (request.severity() == IssueSeverity.CRITICAL)
@@ -90,20 +93,32 @@ public class IssueServiceImpl implements IssueService {
         issue.setReportedBy(reportedBy);
         issue.setReportedAt(LocalDateTime.now());
         issue.setStatus(initialStatus);
-        // assignedTo starts as null — PM assigns later via PATCH /api/issues/{issueId}
+        issue.setApprovalId(IdGeneratorUtil.nextApprovalId(lastApprovalId));
+
+        // ── Optional resource request ─────────────────────────────────────
+        if (request.resourceType() != null
+                || request.resourceDescription() != null
+                || request.resourceFromDate() != null
+                || request.resourceToDate() != null) {
+            if (request.resourceType() == null)
+                throw new IllegalArgumentException("resourceType is required when requesting resources (LABOR or EQUIPMENT).");
+            if (request.resourceDescription() == null || request.resourceDescription().isBlank())
+                throw new IllegalArgumentException(
+                        "resourceDescription is required — describe what you need, e.g. 'Crane for moving ceiling slabs' or '6 labourers for slab flooring'.");
+            if (request.resourceFromDate() == null)
+                throw new IllegalArgumentException("resourceFromDate is required when requesting resources.");
+            if (request.resourceToDate() == null)
+                throw new IllegalArgumentException("resourceToDate is required when requesting resources.");
+            if (request.resourceToDate().isBefore(request.resourceFromDate()))
+                throw new IllegalArgumentException("resourceToDate must be on or after resourceFromDate.");
+            issue.setResourceType(request.resourceType());
+            issue.setResourceDescription(request.resourceDescription());
+            issue.setResourceFromDate(request.resourceFromDate());
+            issue.setResourceToDate(request.resourceToDate());
+        }
 
         Issue saved = issueRepository.save(issue);
 
-        // ── Generate approval record → PM gets notified ───────────────────
-        var approval = approvalService.createApproval(
-                com.buildsmart.siteops.enums.ApprovalReferenceType.ISSUE,
-                saved.getIssueId(),
-                saved.getProjectId(),
-                reportedBy,
-                0
-        );
-        saved.setApprovalId(approval.approvalId());
-        saved = issueRepository.save(saved);
 
         // ── Notifications based on severity ──────────────────────────────────
         if (saved.getSeverity() == IssueSeverity.CRITICAL) {
@@ -150,6 +165,9 @@ public class IssueServiceImpl implements IssueService {
             );
         }
 
+        // ── Also notify PM module via Feign (fire-and-forget) ────────────────
+        notifyPMIssueSubmitted(saved, authorization);
+
         return toResponse(saved);
     }
 
@@ -166,7 +184,6 @@ public class IssueServiceImpl implements IssueService {
     @Override
     @Transactional(readOnly = true)
     public List<IssueResponse> getIssuesByProject(String projectId) {
-        projectExistenceValidator.ensureProjectExists(projectId);
         return issueRepository.findByProjectIdOrderByReportedAtDesc(projectId)
                 .stream().map(this::toResponse).toList();
     }
@@ -174,7 +191,6 @@ public class IssueServiceImpl implements IssueService {
     @Override
     @Transactional(readOnly = true)
     public List<IssueResponse> getIssuesByProjectAndStatus(String projectId, IssueStatus status) {
-        projectExistenceValidator.ensureProjectExists(projectId);
         List<IssueResponse> results = issueRepository.findByProjectIdAndStatus(projectId, status)
                 .stream().map(this::toResponse).toList();
         if (results.isEmpty()) {
@@ -187,7 +203,6 @@ public class IssueServiceImpl implements IssueService {
     @Override
     @Transactional(readOnly = true)
     public List<IssueResponse> getIssuesByProjectAndSeverity(String projectId, IssueSeverity severity) {
-        projectExistenceValidator.ensureProjectExists(projectId);
         List<IssueResponse> results = issueRepository.findByProjectIdAndSeverity(projectId, severity)
                 .stream().map(this::toResponse).toList();
         if (results.isEmpty()) {
@@ -200,7 +215,6 @@ public class IssueServiceImpl implements IssueService {
     @Override
     @Transactional(readOnly = true)
     public List<IssueResponse> getIssuesByProjectAndReporter(String projectId, String reportedBy) {
-        projectExistenceValidator.ensureProjectExists(projectId);
         List<IssueResponse> results = issueRepository.findByProjectIdAndReportedBy(projectId, reportedBy)
                 .stream().map(this::toResponse).toList();
         if (results.isEmpty()) {
@@ -229,8 +243,6 @@ public class IssueServiceImpl implements IssueService {
     @Transactional(readOnly = true)
     public PaginatedResponse<IssueResponse> getIssuesByProjectPaginated(
             String projectId, int pageNumber, int pageSize, String sortBy, String sortDirection) {
-        projectExistenceValidator.ensureProjectExists(projectId);
-        
         Pageable pageable = PaginationUtil.getPageable(pageNumber, pageSize, sortBy, sortDirection);
         Page<Issue> page = issueRepository.findByProjectId(projectId, pageable);
         
@@ -254,8 +266,6 @@ public class IssueServiceImpl implements IssueService {
     @Transactional(readOnly = true)
     public PaginatedResponse<IssueResponse> getIssuesByProjectAndStatusPaginated(
             String projectId, IssueStatus status, int pageNumber, int pageSize, String sortBy, String sortDirection) {
-        projectExistenceValidator.ensureProjectExists(projectId);
-        
         Pageable pageable = PaginationUtil.getPageable(pageNumber, pageSize, sortBy, sortDirection);
         Page<Issue> page = issueRepository.findByProjectIdAndStatus(projectId, status, pageable);
 
@@ -284,8 +294,6 @@ public class IssueServiceImpl implements IssueService {
     @Transactional(readOnly = true)
     public PaginatedResponse<IssueResponse> getIssuesByProjectAndSeverityPaginated(
             String projectId, IssueSeverity severity, int pageNumber, int pageSize, String sortBy, String sortDirection) {
-        projectExistenceValidator.ensureProjectExists(projectId);
-        
         Pageable pageable = PaginationUtil.getPageable(pageNumber, pageSize, sortBy, sortDirection);
         Page<Issue> page = issueRepository.findByProjectIdAndSeverity(projectId, severity, pageable);
 
@@ -314,8 +322,6 @@ public class IssueServiceImpl implements IssueService {
     @Transactional(readOnly = true)
     public PaginatedResponse<IssueResponse> getIssuesByProjectAndReporterPaginated(
             String projectId, String reportedBy, int pageNumber, int pageSize, String sortBy, String sortDirection) {
-        projectExistenceValidator.ensureProjectExists(projectId);
-        
         Pageable pageable = PaginationUtil.getPageable(pageNumber, pageSize, sortBy, sortDirection);
         Page<Issue> page = issueRepository.findByProjectIdAndReportedBy(projectId, reportedBy, pageable);
         
@@ -400,12 +406,74 @@ public class IssueServiceImpl implements IssueService {
                 i.getAssignedTo(),
                 i.getResolutionNotes(),
                 i.getResolvedAt(),
-                i.getApprovalId()
+                i.getApprovalId(),
+                i.getResourceType(),
+                i.getResourceDescription(),
+                i.getResourceFromDate(),
+                i.getResourceToDate()
         );
     }
 
     private String truncate(String text, int maxLen) {
         if (text == null) return "";
         return text.length() <= maxLen ? text : text.substring(0, maxLen) + "...";
+    }
+
+    private void notifyPMIssueSubmitted(Issue saved, String authorization) {
+        try {
+            projectManagerClient.notifyPMIssueSubmitted(
+                    new ProjectManagerClient.IssueNotificationPayload(
+                            saved.getIssueId(),
+                            saved.getProjectId(),
+                            saved.getLogId(),
+                            saved.getReportedBy(),
+                            saved.getSeverity().name(),
+                            truncate(saved.getDescription(), 200),
+                            saved.getApprovalId()
+                    ), authorization);
+        } catch (Exception e) {
+            log.warn("PM Feign notification for issue '{}' could not be sent: {}",
+                    saved.getIssueId(), e.getMessage());
+            // Non-blocking — issue is already saved.
+        }
+    }
+
+    /**
+     * Calls PM to validate the project exists and that today's date falls
+     * within the project's start–end window.
+     */
+    private void validateProjectForIssue(String projectId, String authorization) {
+        ProjectDto project;
+        try {
+            project = projectManagerClient.getProject(projectId, authorization);
+            // Resilience4j fallback returns null when PM is unreachable
+            if (project == null) {
+                throw new IllegalStateException(
+                        "Unable to reach the Project Manager service to validate project '" + projectId
+                        + "'. Please ensure the PM service is running and try again.");
+            }
+        } catch (IllegalStateException e) {
+            throw e;
+        } catch (FeignException.NotFound e) {
+            throw new ResourceNotFoundException(
+                    "Project '" + projectId + "' does not exist in the Project Manager system. "
+                    + "Make sure the PM has created this project before reporting an issue.");
+        } catch (FeignException e) {
+            log.warn("Could not reach Project Manager service to validate project '{}': {}", projectId, e.getMessage());
+            throw new IllegalStateException(
+                    "Unable to reach the Project Manager service to validate project '" + projectId
+                    + "'. Please try again in a moment.");
+        }
+        LocalDate today = LocalDate.now();
+        if (today.isBefore(project.startDate())) {
+            throw new IllegalArgumentException(
+                    "Project '" + projectId + "' has not started yet (start date: " + project.startDate() + "). "
+                    + "Issues can only be reported during the project's active period.");
+        }
+        if (today.isAfter(project.endDate())) {
+            throw new IllegalArgumentException(
+                    "Project '" + projectId + "' has ended (end date: " + project.endDate() + "). "
+                    + "Issues can only be reported during the project's active period.");
+        }
     }
 }

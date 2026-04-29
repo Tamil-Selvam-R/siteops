@@ -2,10 +2,12 @@ package com.buildsmart.siteops.entity;
 
 import com.buildsmart.siteops.enums.IssueSeverity;
 import com.buildsmart.siteops.enums.IssueStatus;
+import com.buildsmart.siteops.enums.ResourceType;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
@@ -65,9 +67,35 @@ public class Issue {
     private LocalDateTime resolvedAt;
 
     /**
-     * ApprovalId (APRSE001 format) generated when this issue was reported.
-     * PM uses this to acknowledge/reject the issue via POST /api/siteops-approvals/{approvalId}/approve|reject.
+     * Approval ID generated when this issue is submitted.
+     * The PM uses this ID (via /approvals/{approvalId}/approve-notify or reject-notify)
+     * to approve or reject the issue and notify the Site Engineer.
+     * Format: APRSE001, APRSE002, ...
      */
-    @Column(name = "approval_id", length = 20)
+    @Column(name = "approval_id", length = 20, unique = true)
     private String approvalId;
+
+    // ── Optional inline resource request ─────────────────────────────────────
+    /**
+     * If the SE needs resources to resolve this issue they can specify the type
+     * (LABOR or EQUIPMENT) along with the period they are needed.
+     * All three fields must be provided together, or all left null.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "resource_type", length = 20)
+    private ResourceType resourceType;
+
+    /**
+     * Meaningful description of what is needed.
+     * e.g. "Crane for moving ceiling slabs" or "6 labourers for slab flooring work".
+     * Required when resourceType is provided.
+     */
+    @Column(name = "resource_description", columnDefinition = "TEXT")
+    private String resourceDescription;
+
+    @Column(name = "resource_from_date")
+    private LocalDate resourceFromDate;
+
+    @Column(name = "resource_to_date")
+    private LocalDate resourceToDate;
 }

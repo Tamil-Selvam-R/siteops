@@ -17,11 +17,15 @@ public final class IdGeneratorUtil {
         return String.format("ISSBS%03d", next);
     }
 
-    /** e.g. RREBS001, RREBS002 */
-    public static String nextResourceRequestId(String lastResourceRequestId) {
-        int next = extractNumericSuffix(lastResourceRequestId, 3) + 1;
-        return String.format("RREBS%03d", next);
+    /**
+     * Approval IDs for site-log / issue approvals sent to PM.
+     * Format: APRSE001, APRSE002  (SE = Site Engineer)
+     */
+    public static String nextApprovalId(String lastApprovalId) {
+        int next = extractNumericSuffix(lastApprovalId, 3) + 1;
+        return String.format("APRSE%03d", next);
     }
+
 
     /** e.g. NOTBS001, NOTBS002 */
     public static String nextNotificationId(String lastNotificationId) {
@@ -29,15 +33,6 @@ public final class IdGeneratorUtil {
         return String.format("NOTBS%03d", next);
     }
 
-    /**
-     * Approval ID — format: APRSE001, APRSE002, …
-     * APR = Approval, SE = Site Engineer origin.
-     * The "SE" infix lets the PM instantly know these come from the Site Engineer's module.
-     */
-    public static String nextApprovalId(String lastApprovalId) {
-        int next = extractNumericSuffix(lastApprovalId, 3) + 1;
-        return String.format("APRSE%03d", next);
-    }
 
     private static int extractNumericSuffix(String id, int digits) {
         if (id == null || id.length() < digits) {

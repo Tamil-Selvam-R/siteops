@@ -20,12 +20,8 @@ public record SiteLogResponse(
         LocalDateTime reviewedAt,
         String reviewerComments,
         String photoUrl,
-        /** Approval ID (APRSE001) – PM uses this to approve/reject. */
-        String approvalId,
-        /** 0 = original, 1+ = revised after rejection. */
-        int revisionNumber,
-        /** SE's note explaining what changed in the latest revision. */
-        String revisionNote
+        /** Approval ID sent to PM so they can approve/reject this log. */
+        String approvalId
 ) {}
 
 

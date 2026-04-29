@@ -13,6 +13,10 @@ public interface SiteLogRepository extends JpaRepository<SiteLog, String> {
 
     Optional<SiteLog> findTopByOrderByLogIdDesc();
 
+    Optional<SiteLog> findTopByApprovalIdNotNullOrderByApprovalIdDesc();
+
+    Optional<SiteLog> findByApprovalId(String approvalId);
+
     boolean existsByProjectIdAndLogDate(String projectId, LocalDate logDate);
 
     List<SiteLog> findByProjectIdOrderByLogDateDesc(String projectId);

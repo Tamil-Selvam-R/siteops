@@ -40,7 +40,7 @@ public class IssueController {
         // Extract reportedBy directly from JWT token (with module validation)
         String reportedBy = authenticationHelper.extractUserIdFromHeader(authorization);
 
-        IssueResponse created = issueService.createIssue(request, reportedBy);
+        IssueResponse created = issueService.createIssue(request, reportedBy, authorization);
         return ResponseEntity
                 .created(URI.create("/api/issues/" + created.issueId()))
                 .body(created);
